@@ -1,0 +1,26 @@
+[
+  {
+    "name": "provider-backed model quality thresholds",
+    "status": "PENDING"
+  },
+  {
+    "name": "production case/query/token/cost budgets",
+    "status": "PENDING"
+  },
+  {
+    "name": "real read-only data-source connection and rate mapping",
+    "status": "PENDING"
+  },
+  {
+    "name": "production KMS, object-store IAM, and retention policy",
+    "status": "PENDING"
+  },
+  {
+    "name": "candidate asset version and reviewer/raw-reader role assignments",
+    "status": "PENDING"
+  },
+  {
+    "name": "AUTO_ESCALATION_ENABLED plus the exact approved asset allowlist",
+    "status": "PENDING"
+  }
+]

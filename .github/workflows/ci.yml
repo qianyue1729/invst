@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    env:
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      INVST_TEST_POSTGRES_DSN: postgresql://invst:invst-ci@localhost:5432/invst
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: invst
+          POSTGRES_USER: invst
+          POSTGRES_PASSWORD: invst-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U invst -d invst"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.9"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check src tests
+      - run: uv run basedpyright
+      - run: uv run pytest tests
+      - run: uv run python -m invst.contracts.export --check
+      - run: uv run python -m invst.tools.assert_no_close_capability
+      - run: uv run python -m invst.release.build_evidence_bundle

@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "start-alert-tracing-result.v1",
+      "default": "start-alert-tracing-result.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "QUEUED",
+        "RUNNING"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "task_id",
+    "case_id",
+    "status"
+  ],
+  "title": "StartAlertTracingResult",
+  "type": "object"
+}

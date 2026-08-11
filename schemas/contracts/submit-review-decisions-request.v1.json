@@ -1,0 +1,160 @@
+{
+  "$defs": {
+    "AssetPromotionDecisionInput": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/ReviewDecision"
+        },
+        "effect_key": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Effect Key",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision",
+        "reason",
+        "effect_key"
+      ],
+      "title": "AssetPromotionDecisionInput",
+      "type": "object"
+    },
+    "CaseEscalationDecisionInput": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/ReviewDecision"
+        },
+        "effect_key": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Effect Key",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision",
+        "reason",
+        "effect_key"
+      ],
+      "title": "CaseEscalationDecisionInput",
+      "type": "object"
+    },
+    "ReviewDecision": {
+      "enum": [
+        "APPROVE",
+        "REJECT",
+        "RETURN_FOR_EDIT"
+      ],
+      "title": "ReviewDecision",
+      "type": "string"
+    },
+    "ReviewerActor": {
+      "additionalProperties": false,
+      "properties": {
+        "actor_id": {
+          "minLength": 1,
+          "title": "Actor Id",
+          "type": "string"
+        },
+        "deployment_id": {
+          "format": "uuid",
+          "title": "Deployment Id",
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "CASE_REVIEWER",
+              "ASSET_APPROVER",
+              "ASSET_ADMIN"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Roles",
+          "type": "array"
+        }
+      },
+      "required": [
+        "actor_id",
+        "deployment_id",
+        "roles"
+      ],
+      "title": "ReviewerActor",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/ReviewerActor"
+    },
+    "asset_promotion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetPromotionDecisionInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "case_escalation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaseEscalationDecisionInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "contract_version": {
+      "const": "submit-review-decisions-request.v1",
+      "default": "submit-review-decisions-request.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "current_candidate_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Current Candidate Digest",
+      "type": "string"
+    },
+    "review_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Review Digest",
+      "type": "string"
+    },
+    "review_session_id": {
+      "format": "uuid",
+      "title": "Review Session Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_session_id",
+    "review_digest",
+    "current_candidate_digest",
+    "actor"
+  ],
+  "title": "SubmitReviewDecisionsRequest",
+  "type": "object"
+}

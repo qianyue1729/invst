@@ -1,0 +1,285 @@
+{
+  "$defs": {
+    "ActivationState": {
+      "enum": [
+        "CREATED",
+        "LEASED",
+        "RUNNING",
+        "YIELDED",
+        "COMPLETED",
+        "FAILED",
+        "SUPERSEDED"
+      ],
+      "title": "ActivationState",
+      "type": "string"
+    },
+    "ErrorScope": {
+      "enum": [
+        "ATTEMPT_LOCAL",
+        "ACTION_LOCAL",
+        "CAPABILITY_SCOPED",
+        "CASE_SCOPED",
+        "SYSTEM_CONSISTENCY"
+      ],
+      "title": "ErrorScope",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    },
+    "YieldReason": {
+      "enum": [
+        "WAITING_EXTERNAL",
+        "WAITING_HUMAN",
+        "ACTIVATION_BUDGET",
+        "MODEL_STOPPED",
+        "STALE_STATE",
+        "LEASE_LOST"
+      ],
+      "title": "YieldReason",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "activation_id": {
+      "format": "uuid",
+      "title": "Activation Id",
+      "type": "string"
+    },
+    "budget": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Budget",
+      "type": "object"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "checkpoint_ref": {
+      "anyOf": [
+        {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checkpoint Ref"
+    },
+    "contract_version": {
+      "const": "agent-activation.v1",
+      "default": "agent-activation.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "dispatch_id": {
+      "format": "uuid",
+      "title": "Dispatch Id",
+      "type": "string"
+    },
+    "ended_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ended At"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Code"
+    },
+    "error_scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorScope"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "input_phase": {
+      "$ref": "#/$defs/SopPhase"
+    },
+    "input_state_version": {
+      "minimum": 0,
+      "title": "Input State Version",
+      "type": "integer"
+    },
+    "lease_expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Expires At"
+    },
+    "lease_owner": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Owner"
+    },
+    "lease_token": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Token"
+    },
+    "output_phase": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SopPhase"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "output_state_version": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output State Version"
+    },
+    "started_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Started At"
+    },
+    "state": {
+      "$ref": "#/$defs/ActivationState"
+    },
+    "subagent_thread_id": {
+      "format": "uuid",
+      "title": "Subagent Thread Id",
+      "type": "string"
+    },
+    "trigger_event_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trigger Event Id"
+    },
+    "usage": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Usage",
+      "type": "object"
+    },
+    "working_summary_digest": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Working Summary Digest"
+    },
+    "yield_reason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/YieldReason"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "activation_id",
+    "dispatch_id",
+    "case_id",
+    "subagent_thread_id",
+    "input_state_version",
+    "input_phase",
+    "state",
+    "budget"
+  ],
+  "title": "AgentActivation",
+  "type": "object"
+}

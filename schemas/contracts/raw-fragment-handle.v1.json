@@ -1,0 +1,53 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "raw-fragment-handle.v1",
+      "default": "raw-fragment-handle.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "field_digests": {
+      "additionalProperties": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "title": "Field Digests",
+      "type": "object"
+    },
+    "fragment_handle": {
+      "minLength": 1,
+      "title": "Fragment Handle",
+      "type": "string"
+    },
+    "receipt_id": {
+      "format": "uuid",
+      "title": "Receipt Id",
+      "type": "string"
+    },
+    "record_count": {
+      "minimum": 0,
+      "title": "Record Count",
+      "type": "integer"
+    },
+    "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "fragment_handle",
+    "receipt_id",
+    "content_sha256",
+    "field_digests",
+    "record_count",
+    "truncated"
+  ],
+  "title": "RawFragmentHandle",
+  "type": "object"
+}

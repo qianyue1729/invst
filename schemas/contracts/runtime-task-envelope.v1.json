@@ -1,0 +1,450 @@
+{
+  "$defs": {
+    "AccessScope": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_receipt_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Allowed Receipt Ids",
+          "type": "array"
+        },
+        "allowed_time_range": {
+          "$ref": "#/$defs/TimeRange"
+        },
+        "data_source_instance_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Data Source Instance Ids",
+          "type": "array"
+        },
+        "deployment_id": {
+          "format": "uuid",
+          "title": "Deployment Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "deployment_id",
+        "data_source_instance_ids",
+        "allowed_time_range"
+      ],
+      "title": "AccessScope",
+      "type": "object"
+    },
+    "ActivationBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "model_steps_remaining": {
+          "minimum": 0,
+          "title": "Model Steps Remaining",
+          "type": "integer"
+        },
+        "tool_calls_remaining": {
+          "minimum": 0,
+          "title": "Tool Calls Remaining",
+          "type": "integer"
+        },
+        "wall_time_ms_remaining": {
+          "minimum": 0,
+          "title": "Wall Time Ms Remaining",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model_steps_remaining",
+        "tool_calls_remaining",
+        "wall_time_ms_remaining"
+      ],
+      "title": "ActivationBudget",
+      "type": "object"
+    },
+    "AllowedAction": {
+      "enum": [
+        "READ_CASE_SNAPSHOT",
+        "READ_EVIDENCE_SUBGRAPH",
+        "READ_RAW_FRAGMENT",
+        "READ_CAPABILITY_SCHEMA",
+        "COMPARE_CAPABILITY_SCHEMA",
+        "READ_ASSET_SEMANTICS",
+        "SUBMIT_ADAPTATION_CANDIDATE",
+        "SUBMIT_INVESTIGATION_INTENTS",
+        "REQUEST_CONCLUSION",
+        "SUBMIT_EVIDENCE_REVIEW",
+        "SUBMIT_CONCLUSION_CANDIDATE"
+      ],
+      "title": "AllowedAction",
+      "type": "string"
+    },
+    "AssetContext": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_version_ref": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adapter Version Ref"
+        },
+        "candidate_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Digest"
+        },
+        "candidate_working_copy_ref": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Working Copy Ref"
+        },
+        "mode": {
+          "$ref": "#/$defs/AssetMode"
+        },
+        "strategy_version_ref": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strategy Version Ref"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "AssetContext",
+      "type": "object"
+    },
+    "AssetMode": {
+      "enum": [
+        "APPROVED",
+        "CANDIDATE"
+      ],
+      "title": "AssetMode",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "PhaseBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "context_tool_calls_remaining": {
+          "minimum": 0,
+          "title": "Context Tool Calls Remaining",
+          "type": "integer"
+        },
+        "input_tokens_remaining": {
+          "minimum": 0,
+          "title": "Input Tokens Remaining",
+          "type": "integer"
+        },
+        "output_tokens_max": {
+          "exclusiveMinimum": 0,
+          "title": "Output Tokens Max",
+          "type": "integer"
+        },
+        "raw_records_remaining": {
+          "minimum": 0,
+          "title": "Raw Records Remaining",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens_remaining",
+        "output_tokens_max",
+        "context_tool_calls_remaining",
+        "raw_records_remaining"
+      ],
+      "title": "PhaseBudget",
+      "type": "object"
+    },
+    "PhaseInvocationContext": {
+      "additionalProperties": false,
+      "properties": {
+        "access_scope": {
+          "$ref": "#/$defs/AccessScope"
+        },
+        "activation_budget": {
+          "$ref": "#/$defs/ActivationBudget"
+        },
+        "activation_id": {
+          "format": "uuid",
+          "title": "Activation Id",
+          "type": "string"
+        },
+        "allowed_actions": {
+          "items": {
+            "$ref": "#/$defs/AllowedAction"
+          },
+          "maxItems": 32,
+          "title": "Allowed Actions",
+          "type": "array"
+        },
+        "asset_context": {
+          "$ref": "#/$defs/AssetContext"
+        },
+        "autonomy_policy_version": {
+          "minLength": 1,
+          "title": "Autonomy Policy Version",
+          "type": "string"
+        },
+        "budget": {
+          "$ref": "#/$defs/PhaseBudget"
+        },
+        "canonical_phase": {
+          "$ref": "#/$defs/SopPhase"
+        },
+        "case_id": {
+          "format": "uuid",
+          "title": "Case Id",
+          "type": "string"
+        },
+        "commit_id": {
+          "format": "uuid",
+          "title": "Commit Id",
+          "type": "string"
+        },
+        "contract_version": {
+          "const": "phase-invocation.v1",
+          "default": "phase-invocation.v1",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "graph_version": {
+          "minimum": 0,
+          "title": "Graph Version",
+          "type": "integer"
+        },
+        "invocation_id": {
+          "format": "uuid",
+          "title": "Invocation Id",
+          "type": "string"
+        },
+        "output_schema": {
+          "minLength": 1,
+          "title": "Output Schema",
+          "type": "string"
+        },
+        "phase_contract": {
+          "minLength": 1,
+          "title": "Phase Contract",
+          "type": "string"
+        },
+        "prior_failures": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "maxItems": 32,
+          "title": "Prior Failures",
+          "type": "array"
+        },
+        "round_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Round Id"
+        },
+        "state_version": {
+          "minimum": 0,
+          "title": "State Version",
+          "type": "integer"
+        },
+        "subagent_thread_id": {
+          "format": "uuid",
+          "title": "Subagent Thread Id",
+          "type": "string"
+        },
+        "task": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Task",
+          "type": "object"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "tree_version": {
+          "minimum": 0,
+          "title": "Tree Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "invocation_id",
+        "task_id",
+        "subagent_thread_id",
+        "activation_id",
+        "canonical_phase",
+        "state_version",
+        "phase_contract",
+        "autonomy_policy_version",
+        "case_id",
+        "commit_id",
+        "tree_version",
+        "graph_version",
+        "asset_context",
+        "access_scope",
+        "budget",
+        "allowed_actions",
+        "activation_budget",
+        "task",
+        "output_schema"
+      ],
+      "title": "PhaseInvocationContext",
+      "type": "object"
+    },
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    },
+    "TimeRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeRange",
+      "type": "object"
+    },
+    "UntrustedDataBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "block_id": {
+          "format": "uuid",
+          "title": "Block Id",
+          "type": "string"
+        },
+        "content_json_string": {
+          "title": "Content Json String",
+          "type": "string"
+        },
+        "media_type": {
+          "minLength": 1,
+          "title": "Media Type",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "trust": {
+          "const": "UNTRUSTED_EXTERNAL_DATA",
+          "default": "UNTRUSTED_EXTERNAL_DATA",
+          "title": "Trust",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_id",
+        "source_ref",
+        "media_type",
+        "sha256",
+        "content_json_string"
+      ],
+      "title": "UntrustedDataBlock",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "control": {
+      "$ref": "#/$defs/PhaseInvocationContext"
+    },
+    "message_type": {
+      "const": "runtime_task_envelope.v1",
+      "default": "runtime_task_envelope.v1",
+      "title": "Message Type",
+      "type": "string"
+    },
+    "untrusted_data_blocks": {
+      "items": {
+        "$ref": "#/$defs/UntrustedDataBlock"
+      },
+      "maxItems": 20,
+      "title": "Untrusted Data Blocks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "control"
+  ],
+  "title": "RuntimeTaskEnvelope",
+  "type": "object"
+}

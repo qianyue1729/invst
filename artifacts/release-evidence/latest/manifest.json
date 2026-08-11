@@ -1,0 +1,31 @@
+{
+  "contract_version": "release-evidence-manifest.v1",
+  "files": [
+    {
+      "file": "gate-report-copy.json",
+      "sha256": "662e3092c6ef090ca28d9ac31e072895f405ec47afcfebc919d1efdc7c86230d"
+    },
+    {
+      "file": "human-gates.json",
+      "sha256": "6fabd0462b8d9165e90085f69248de1580c5635df55add425383cd0369a10819"
+    },
+    {
+      "file": "migration-digests.json",
+      "sha256": "d952f95d2b09a54bc63bdd6daa78efdf839ac56105cdb9e07680e7508fd6b17a"
+    },
+    {
+      "file": "prompt-bundle.json",
+      "sha256": "6f8cd96b3fb6209465cdf5a861bff4d74ea5248502729b18334f12bcb2a9c35e"
+    },
+    {
+      "file": "sbom.json",
+      "sha256": "513d76f26beb9647b8a36b9d2114913a1da131fe002fcfbd021de80e6f998a61"
+    },
+    {
+      "file": "schema-digests.json",
+      "sha256": "87e3ed27eab946eb452247b8792e77d2bfd6e479e513bcd3d4d8a0ba9096e0d4"
+    }
+  ],
+  "manifest_digest": "74ec3a5f5b68133be961b3e5e6d5e560123b7ef796f85d31ec9f790e0684113e",
+  "release_eligible": false
+}

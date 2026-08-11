@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "DispatchStatus": {
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "WAITING",
+        "TERMINAL",
+        "FAILED"
+      ],
+      "title": "DispatchStatus",
+      "type": "string"
+    },
+    "ExternalActionStatus": {
+      "enum": [
+        "NOT_REQUIRED",
+        "PENDING",
+        "ESCALATED",
+        "REJECTED",
+        "UNKNOWN",
+        "FAILED"
+      ],
+      "title": "ExternalActionStatus",
+      "type": "string"
+    },
+    "InvestigationResult": {
+      "enum": [
+        "SUCCEEDED",
+        "INCONCLUSIVE",
+        "BLOCKED"
+      ],
+      "title": "InvestigationResult",
+      "type": "string"
+    },
+    "LifecycleStatus": {
+      "enum": [
+        "CREATED",
+        "RUNNING",
+        "WAITING_EXTERNAL",
+        "WAITING_HUMAN",
+        "TERMINAL"
+      ],
+      "title": "LifecycleStatus",
+      "type": "string"
+    },
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    },
+    "TaskStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "format": "uuid",
+          "title": "Case Id",
+          "type": "string"
+        },
+        "contract_version": {
+          "const": "alert-tracing-task-status.v1",
+          "default": "alert-tracing-task-status.v1",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "external_action_status": {
+          "$ref": "#/$defs/ExternalActionStatus"
+        },
+        "investigation_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InvestigationResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lifecycle_status": {
+          "$ref": "#/$defs/LifecycleStatus"
+        },
+        "phase": {
+          "$ref": "#/$defs/SopPhase"
+        },
+        "progress_summary": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Progress Summary",
+          "type": "string"
+        },
+        "report_available": {
+          "title": "Report Available",
+          "type": "boolean"
+        },
+        "runtime_status": {
+          "$ref": "#/$defs/DispatchStatus"
+        },
+        "state_version": {
+          "minimum": 0,
+          "title": "State Version",
+          "type": "integer"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "waiting_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Waiting Reason"
+        }
+      },
+      "required": [
+        "task_id",
+        "case_id",
+        "runtime_status",
+        "lifecycle_status",
+        "phase",
+        "external_action_status",
+        "state_version",
+        "progress_summary",
+        "report_available"
+      ],
+      "title": "TaskStatus",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "alert-tracing-task-list.v1",
+      "default": "alert-tracing-task-list.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/TaskStatus"
+      },
+      "maxItems": 100,
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "TaskListResult",
+  "type": "object"
+}

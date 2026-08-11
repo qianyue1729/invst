@@ -1,0 +1,72 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "approved_asset_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Approved Asset Version Id"
+    },
+    "asset_decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Asset Decision Id"
+    },
+    "case_decision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Case Decision Id"
+    },
+    "contract_version": {
+      "const": "submit-review-decisions-result.v1",
+      "default": "submit-review-decisions-result.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "review_session_id": {
+      "format": "uuid",
+      "title": "Review Session Id",
+      "type": "string"
+    },
+    "subagent_thread_id": {
+      "format": "uuid",
+      "title": "Subagent Thread Id",
+      "type": "string"
+    },
+    "wakeup_event_id": {
+      "format": "uuid",
+      "title": "Wakeup Event Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_session_id",
+    "wakeup_event_id",
+    "subagent_thread_id"
+  ],
+  "title": "SubmitReviewDecisionsResult",
+  "type": "object"
+}

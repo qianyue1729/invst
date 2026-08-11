@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "QueryActionState": {
+      "enum": [
+        "RESERVED",
+        "READY",
+        "LEASED",
+        "SUCCEEDED",
+        "EMPTY",
+        "FAILED",
+        "BLOCKED",
+        "CANCELLED"
+      ],
+      "title": "QueryActionState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "action_id": {
+      "format": "uuid",
+      "title": "Action Id",
+      "type": "string"
+    },
+    "attempt_count": {
+      "minimum": 0,
+      "title": "Attempt Count",
+      "type": "integer"
+    },
+    "canonical_receipt_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Canonical Receipt Id"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "query-action-state.v1",
+      "default": "query-action-state.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "max_attempts": {
+      "exclusiveMinimum": 0,
+      "title": "Max Attempts",
+      "type": "integer"
+    },
+    "round_id": {
+      "format": "uuid",
+      "title": "Round Id",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/QueryActionState"
+    }
+  },
+  "required": [
+    "action_id",
+    "case_id",
+    "round_id",
+    "state",
+    "attempt_count",
+    "max_attempts"
+  ],
+  "title": "QueryActionStateSnapshot",
+  "type": "object"
+}

@@ -1,0 +1,397 @@
+{
+  "$defs": {
+    "ActivationLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "lease_seconds": {
+          "default": 180,
+          "exclusiveMinimum": 0,
+          "title": "Lease Seconds",
+          "type": "integer"
+        },
+        "max_model_steps": {
+          "default": 12,
+          "exclusiveMinimum": 0,
+          "title": "Max Model Steps",
+          "type": "integer"
+        },
+        "max_tool_calls": {
+          "default": 16,
+          "exclusiveMinimum": 0,
+          "title": "Max Tool Calls",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "default": 120,
+          "exclusiveMinimum": 0,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ActivationLimits",
+      "type": "object"
+    },
+    "CaseLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_query_actions": {
+          "default": 40,
+          "exclusiveMinimum": 0,
+          "title": "Max Query Actions",
+          "type": "integer"
+        },
+        "max_rounds": {
+          "default": 8,
+          "exclusiveMinimum": 0,
+          "title": "Max Rounds",
+          "type": "integer"
+        }
+      },
+      "title": "CaseLimits",
+      "type": "object"
+    },
+    "ConclusionLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_repairs": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Max Repairs",
+          "type": "integer"
+        }
+      },
+      "title": "ConclusionLimits",
+      "type": "object"
+    },
+    "ContextLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_max_hops": {
+          "default": 3,
+          "exclusiveMinimum": 0,
+          "title": "Graph Max Hops",
+          "type": "integer"
+        },
+        "raw_max_bytes_per_call": {
+          "default": 262144,
+          "exclusiveMinimum": 0,
+          "title": "Raw Max Bytes Per Call",
+          "type": "integer"
+        },
+        "raw_max_records_per_call": {
+          "default": 20,
+          "exclusiveMinimum": 0,
+          "title": "Raw Max Records Per Call",
+          "type": "integer"
+        }
+      },
+      "title": "ContextLimits",
+      "type": "object"
+    },
+    "Environment": {
+      "enum": [
+        "development",
+        "test",
+        "production"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
+    "IntentLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_refinements": {
+          "default": 3,
+          "exclusiveMinimum": 0,
+          "title": "Max Refinements",
+          "type": "integer"
+        }
+      },
+      "title": "IntentLimits",
+      "type": "object"
+    },
+    "ModelLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_repair_attempts": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Schema Repair Attempts",
+          "type": "integer"
+        }
+      },
+      "title": "ModelLimits",
+      "type": "object"
+    },
+    "ProductionBounds": {
+      "additionalProperties": false,
+      "properties": {
+        "byte_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Byte Limit"
+        },
+        "cost_unit_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Unit Limit"
+        },
+        "raw_retention_days": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Retention Days"
+        },
+        "row_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row Limit"
+        },
+        "token_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Limit"
+        },
+        "wall_time_ms_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wall Time Ms Limit"
+        }
+      },
+      "title": "ProductionBounds",
+      "type": "object"
+    },
+    "ProjectionLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "neo4j_probe_ms": {
+          "default": 1000,
+          "exclusiveMinimum": 0,
+          "title": "Neo4J Probe Ms",
+          "type": "integer"
+        }
+      },
+      "title": "ProjectionLimits",
+      "type": "object"
+    },
+    "ProviderConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_escalation_adapter": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alert Escalation Adapter"
+        },
+        "kms_provider": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kms Provider"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
+        },
+        "object_provider": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Object Provider"
+        }
+      },
+      "title": "ProviderConfig",
+      "type": "object"
+    },
+    "QueryLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_attempts": {
+          "default": 3,
+          "exclusiveMinimum": 0,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "default": 30,
+          "exclusiveMinimum": 0,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "QueryLimits",
+      "type": "object"
+    },
+    "RoundLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_actions": {
+          "default": 5,
+          "exclusiveMinimum": 0,
+          "title": "Max Actions",
+          "type": "integer"
+        }
+      },
+      "title": "RoundLimits",
+      "type": "object"
+    },
+    "WakeupLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_attempts": {
+          "default": 5,
+          "exclusiveMinimum": 0,
+          "title": "Max Attempts",
+          "type": "integer"
+        }
+      },
+      "title": "WakeupLimits",
+      "type": "object"
+    },
+    "WorkerLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "lease_seconds": {
+          "default": 60,
+          "exclusiveMinimum": 0,
+          "title": "Lease Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "WorkerLimits",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Settings.v1; production cannot inherit open-ended development placeholders.",
+  "properties": {
+    "activation": {
+      "$ref": "#/$defs/ActivationLimits"
+    },
+    "case": {
+      "$ref": "#/$defs/CaseLimits"
+    },
+    "conclusion": {
+      "$ref": "#/$defs/ConclusionLimits"
+    },
+    "context": {
+      "$ref": "#/$defs/ContextLimits"
+    },
+    "contract_version": {
+      "const": "settings.v1",
+      "default": "settings.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment",
+      "default": "development"
+    },
+    "intent": {
+      "$ref": "#/$defs/IntentLimits"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelLimits"
+    },
+    "production_bounds": {
+      "$ref": "#/$defs/ProductionBounds"
+    },
+    "projection": {
+      "$ref": "#/$defs/ProjectionLimits"
+    },
+    "providers": {
+      "$ref": "#/$defs/ProviderConfig"
+    },
+    "query": {
+      "$ref": "#/$defs/QueryLimits"
+    },
+    "round": {
+      "$ref": "#/$defs/RoundLimits"
+    },
+    "wakeup": {
+      "$ref": "#/$defs/WakeupLimits"
+    },
+    "worker": {
+      "$ref": "#/$defs/WorkerLimits"
+    }
+  },
+  "title": "Settings",
+  "type": "object"
+}

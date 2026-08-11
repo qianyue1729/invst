@@ -1,0 +1,59 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "raw-fragment-request.v1",
+      "default": "raw-fragment-request.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "field_paths": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Field Paths",
+      "type": "array"
+    },
+    "purpose": {
+      "enum": [
+        "NORMALIZE_EVENT",
+        "RESOLVE_FIELD_AMBIGUITY",
+        "HUMAN_REVIEW"
+      ],
+      "title": "Purpose",
+      "type": "string"
+    },
+    "receipt_id": {
+      "format": "uuid",
+      "title": "Receipt Id",
+      "type": "string"
+    },
+    "record_selectors": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Record Selectors",
+      "type": "array"
+    }
+  },
+  "required": [
+    "case_id",
+    "receipt_id",
+    "record_selectors",
+    "field_paths",
+    "purpose"
+  ],
+  "title": "RawFragmentRequest",
+  "type": "object"
+}

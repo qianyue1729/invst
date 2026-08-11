@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "artifact": "spec",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.2",
+  "branches": [
+    {
+      "label": "目标与成功",
+      "status": "confirmed",
+      "children": [
+        {"label": "从第三方告警重建可核验的初始入口链", "status": "confirmed", "children": []},
+        {"label": "覆盖多主机、多账号、文件与云资源", "status": "confirmed", "children": []},
+        {"label": "至少一条完整且可追溯的验证链即可成功", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "自动化边界",
+      "status": "confirmed",
+      "children": [
+        {"label": "已批准资产模式允许自动升级", "status": "confirmed", "children": []},
+        {"label": "候选适配模式升级前必须人工确认", "status": "confirmed", "children": []},
+        {"label": "首版禁止自动关闭告警", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "通用接入",
+      "status": "confirmed",
+      "children": [
+        {"label": "未知平台与 Schema 可动态发现并正式查询", "status": "confirmed", "children": []},
+        {"label": "首次结果带候选适配来源参与正式调查", "status": "confirmed", "children": []},
+        {"label": "人工批准后固化为全局适配与策略资产", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "证据纪律",
+      "status": "confirmed",
+      "children": [
+        {"label": "ObservedFact、ExternalClaim、Hypothesis 严格分层", "status": "confirmed", "children": []},
+        {"label": "模型规范化必须精确绑定原始记录", "status": "confirmed", "children": []},
+        {"label": "关键边均可追溯到回执和原始响应", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "调查控制",
+      "status": "confirmed",
+      "children": [
+        {"label": "平台无关 Intent 经预算编译后才执行", "status": "confirmed", "children": []},
+        {"label": "超预算 Intent 有界且单调收敛", "status": "confirmed", "children": []},
+        {"label": "预算或分支耗尽形成可解释未决或阻塞", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "治理与审计",
+      "status": "confirmed",
+      "children": [
+        {"label": "案件升级与资产晋升是两个独立决定", "status": "confirmed", "children": []},
+        {"label": "查询、回执、树图提交和审批可审计", "status": "confirmed", "children": []},
+        {"label": "原始证据受隔离、加密、留存与删除策略保护", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "首版范围",
+      "status": "confirmed",
+      "children": [
+        {"label": "单租户部署和只读第三方查询", "status": "confirmed", "children": []},
+        {"label": "不提供跨租户资产分发与自动告警关闭", "status": "confirmed", "children": []},
+        {"label": "不承诺模型规范化结果的确定性重放", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "实现期默认值",
+      "status": "deferred",
+      "children": [
+        {"label": "模型、精确预算、重试次数和留存天数在 IMPL 配置", "status": "deferred", "children": []}
+      ]
+    }
+  ]
+}

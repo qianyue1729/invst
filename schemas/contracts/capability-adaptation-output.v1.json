@@ -1,0 +1,448 @@
+{
+  "$defs": {
+    "CandidateRecommendation": {
+      "enum": [
+        "SAVE_CANDIDATE",
+        "NO_SAFE_READONLY_CAPABILITY",
+        "NEEDS_METADATA"
+      ],
+      "title": "CandidateRecommendation",
+      "type": "string"
+    },
+    "CapabilityInterpretation": {
+      "additionalProperties": false,
+      "properties": {
+        "capability_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Capability Ref",
+          "type": "string"
+        },
+        "metadata_evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Metadata Evidence Refs",
+          "type": "array"
+        },
+        "read_only_assessment": {
+          "$ref": "#/$defs/ReadOnlyAssessment"
+        },
+        "semantic_summary": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Semantic Summary",
+          "type": "string"
+        },
+        "supported_evidence_types": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Supported Evidence Types",
+          "type": "array"
+        },
+        "uncertainties": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "capability_ref",
+        "read_only_assessment",
+        "semantic_summary",
+        "supported_evidence_types",
+        "metadata_evidence_refs"
+      ],
+      "title": "CapabilityInterpretation",
+      "type": "object"
+    },
+    "Confidence": {
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "FieldSemantic": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_concept": {
+          "minLength": 1,
+          "title": "Canonical Concept",
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "entity_role": {
+          "minLength": 1,
+          "title": "Entity Role",
+          "type": "string"
+        },
+        "metadata_evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Metadata Evidence Refs",
+          "type": "array"
+        },
+        "review_note": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Review Note",
+          "type": "string"
+        },
+        "source_schema_path": {
+          "minLength": 1,
+          "title": "Source Schema Path",
+          "type": "string"
+        },
+        "time_semantics": {
+          "$ref": "#/$defs/TimeSemantics"
+        },
+        "value_type": {
+          "minLength": 1,
+          "title": "Value Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_schema_path",
+        "canonical_concept",
+        "value_type",
+        "entity_role",
+        "time_semantics",
+        "metadata_evidence_refs",
+        "confidence",
+        "review_note"
+      ],
+      "title": "FieldSemantic",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "ParameterBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "intent_path": {
+          "minLength": 1,
+          "title": "Intent Path",
+          "type": "string"
+        },
+        "tool_input_path": {
+          "minLength": 1,
+          "title": "Tool Input Path",
+          "type": "string"
+        },
+        "transform": {
+          "enum": [
+            "IDENTITY",
+            "ARRAY",
+            "RFC3339"
+          ],
+          "title": "Transform",
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent_path",
+        "tool_input_path",
+        "transform"
+      ],
+      "title": "ParameterBinding",
+      "type": "object"
+    },
+    "QueryRecipe": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_evidence_types": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Expected Evidence Types",
+          "type": "array"
+        },
+        "fills_gap_types": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Fills Gap Types",
+          "type": "array"
+        },
+        "fixed_constraints": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Fixed Constraints",
+          "type": "object"
+        },
+        "known_failure_modes": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Known Failure Modes",
+          "type": "array"
+        },
+        "parameter_bindings": {
+          "items": {
+            "$ref": "#/$defs/ParameterBinding"
+          },
+          "maxItems": 100,
+          "title": "Parameter Bindings",
+          "type": "array"
+        },
+        "recipe_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Recipe Ref",
+          "type": "string"
+        },
+        "required_intent_fields": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Required Intent Fields",
+          "type": "array"
+        },
+        "result_schema_paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Result Schema Paths",
+          "type": "array"
+        },
+        "tool_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Tool Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipe_ref",
+        "tool_ref",
+        "fills_gap_types",
+        "required_intent_fields",
+        "parameter_bindings",
+        "fixed_constraints",
+        "result_schema_paths",
+        "expected_evidence_types"
+      ],
+      "title": "QueryRecipe",
+      "type": "object"
+    },
+    "ReadOnlyAssessment": {
+      "enum": [
+        "DECLARED_READ_ONLY",
+        "NOT_PROVABLE",
+        "WRITE_CAPABLE"
+      ],
+      "title": "ReadOnlyAssessment",
+      "type": "string"
+    },
+    "StrategyDraft": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_observed_relation_types": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Allowed Observed Relation Types",
+          "type": "array"
+        },
+        "entry_path_requirements": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Entry Path Requirements",
+          "type": "array"
+        },
+        "identity_constraints": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Identity Constraints",
+          "type": "array"
+        },
+        "time_constraints": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Time Constraints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "entry_path_requirements",
+        "identity_constraints",
+        "time_constraints",
+        "allowed_observed_relation_types"
+      ],
+      "title": "StrategyDraft",
+      "type": "object"
+    },
+    "TimeSemantics": {
+      "enum": [
+        "NONE",
+        "EVENT_TIME",
+        "INGEST_TIME",
+        "WINDOW_BOUNDARY"
+      ],
+      "title": "TimeSemantics",
+      "type": "string"
+    },
+    "UnresolvedItem": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "FIELD_SEMANTICS",
+            "QUERY_RECIPE",
+            "POLICY"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "description",
+        "blocks"
+      ],
+      "title": "UnresolvedItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "base_candidate_digest": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Base Candidate Digest"
+    },
+    "capability_interpretations": {
+      "items": {
+        "$ref": "#/$defs/CapabilityInterpretation"
+      },
+      "maxItems": 100,
+      "title": "Capability Interpretations",
+      "type": "array"
+    },
+    "capability_snapshot_ref": {
+      "format": "uuid",
+      "title": "Capability Snapshot Ref",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "capability-adaptation-output.v1",
+      "default": "capability-adaptation-output.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "field_semantics": {
+      "items": {
+        "$ref": "#/$defs/FieldSemantic"
+      },
+      "maxItems": 1000,
+      "title": "Field Semantics",
+      "type": "array"
+    },
+    "query_recipes": {
+      "items": {
+        "$ref": "#/$defs/QueryRecipe"
+      },
+      "maxItems": 100,
+      "title": "Query Recipes",
+      "type": "array"
+    },
+    "recommended_action": {
+      "$ref": "#/$defs/CandidateRecommendation"
+    },
+    "strategy_draft": {
+      "$ref": "#/$defs/StrategyDraft"
+    },
+    "unresolved_items": {
+      "items": {
+        "$ref": "#/$defs/UnresolvedItem"
+      },
+      "maxItems": 100,
+      "title": "Unresolved Items",
+      "type": "array"
+    }
+  },
+  "required": [
+    "capability_snapshot_ref",
+    "capability_interpretations",
+    "field_semantics",
+    "query_recipes",
+    "strategy_draft",
+    "recommended_action"
+  ],
+  "title": "CapabilityAdaptationOutput",
+  "type": "object"
+}

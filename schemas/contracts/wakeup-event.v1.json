@@ -1,0 +1,141 @@
+{
+  "$defs": {
+    "WakeupKind": {
+      "enum": [
+        "CASE_STARTED",
+        "ROUND_BARRIER",
+        "APPROVAL",
+        "RETRY",
+        "ACTIVATION_BUDGET",
+        "RECOVERY"
+      ],
+      "title": "WakeupKind",
+      "type": "string"
+    },
+    "WakeupState": {
+      "enum": [
+        "PENDING",
+        "LEASED",
+        "CONSUMED",
+        "DEAD"
+      ],
+      "title": "WakeupState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempts": {
+      "minimum": 0,
+      "title": "Attempts",
+      "type": "integer"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "consumed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Consumed At"
+    },
+    "contract_version": {
+      "const": "wakeup-event.v1",
+      "default": "wakeup-event.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "dedupe_key": {
+      "minLength": 1,
+      "title": "Dedupe Key",
+      "type": "string"
+    },
+    "dispatch_id": {
+      "format": "uuid",
+      "title": "Dispatch Id",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/WakeupKind"
+    },
+    "lease_expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Expires At"
+    },
+    "lease_token": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Token"
+    },
+    "max_attempts": {
+      "exclusiveMinimum": 0,
+      "title": "Max Attempts",
+      "type": "integer"
+    },
+    "source_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Source Ref",
+      "type": "string"
+    },
+    "source_state_version": {
+      "minimum": 0,
+      "title": "Source State Version",
+      "type": "integer"
+    },
+    "state": {
+      "$ref": "#/$defs/WakeupState"
+    }
+  },
+  "required": [
+    "event_id",
+    "case_id",
+    "dispatch_id",
+    "kind",
+    "source_ref",
+    "source_state_version",
+    "dedupe_key",
+    "state",
+    "attempts",
+    "max_attempts",
+    "created_at"
+  ],
+  "title": "WakeupEvent",
+  "type": "object"
+}

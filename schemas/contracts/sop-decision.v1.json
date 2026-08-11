@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "ErrorScope": {
+      "enum": [
+        "ATTEMPT_LOCAL",
+        "ACTION_LOCAL",
+        "CAPABILITY_SCOPED",
+        "CASE_SCOPED",
+        "SYSTEM_CONSISTENCY"
+      ],
+      "title": "ErrorScope",
+      "type": "string"
+    },
+    "SopDecisionResult": {
+      "enum": [
+        "ACCEPTED",
+        "REJECTED",
+        "SUPERSEDED"
+      ],
+      "title": "SopDecisionResult",
+      "type": "string"
+    },
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "activation_id": {
+      "format": "uuid",
+      "title": "Activation Id",
+      "type": "string"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "sop-decision.v1",
+      "default": "sop-decision.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "effect_key": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Effect Key"
+    },
+    "effect_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Effect Refs",
+      "type": "array"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Code"
+    },
+    "error_scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorScope"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "input_phase": {
+      "$ref": "#/$defs/SopPhase"
+    },
+    "input_state_version": {
+      "minimum": 0,
+      "title": "Input State Version",
+      "type": "integer"
+    },
+    "output_state_version": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output State Version"
+    },
+    "payload_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Digest",
+      "type": "string"
+    },
+    "payload_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Payload Ref",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/SopDecisionResult"
+    },
+    "semantic_action": {
+      "minLength": 1,
+      "title": "Semantic Action",
+      "type": "string"
+    },
+    "sop_decision_id": {
+      "format": "uuid",
+      "title": "Sop Decision Id",
+      "type": "string"
+    },
+    "tool_call_id": {
+      "minLength": 1,
+      "title": "Tool Call Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sop_decision_id",
+    "case_id",
+    "activation_id",
+    "tool_call_id",
+    "input_state_version",
+    "input_phase",
+    "semantic_action",
+    "payload_ref",
+    "payload_digest",
+    "rationale",
+    "result",
+    "created_at"
+  ],
+  "title": "SopDecision",
+  "type": "object"
+}

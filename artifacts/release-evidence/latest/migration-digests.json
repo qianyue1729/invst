@@ -1,0 +1,22 @@
+[
+  {
+    "path": "migrations/0001_t002_core.sql",
+    "sha256": "95413a275c3987d16e3878c88b4f11f46f3b9817c7913a7f6e09451c426a6804"
+  },
+  {
+    "path": "migrations/0002_t004_budget.sql",
+    "sha256": "c4a5b3dd718c53a04f10faa099fa5688a4f90ad93816b3ecfda2b8ad7963a920"
+  },
+  {
+    "path": "migrations/0003_t005_governance.sql",
+    "sha256": "ea43e2990d7c2ef60809c1006bb088a02bd03b3df66dcbcc4e302b6e17bb8ba0"
+  },
+  {
+    "path": "migrations/0004_t006_projection.sql",
+    "sha256": "d1b6cd2a40cbd345c1003cc848bceac0ccc9ff7cfb95ad6e1a3e273d656795b9"
+  },
+  {
+    "path": "migrations/0005_t007_raw_lifecycle.sql",
+    "sha256": "e1435e487813784ce8677ffea772c8056ba9e6ffe3a0c71fd5672c79008f7d5f"
+  }
+]

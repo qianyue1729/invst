@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "artifact": "tasks",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.1",
+  "branches": [
+    {
+      "label": "基础契约",
+      "status": "confirmed",
+      "children": [
+        {"label": "锁定依赖、结构化 Schema、迁移与测试夹具", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "已批准资产纵切",
+      "status": "confirmed",
+      "children": [
+        {"label": "告警到 Intent、查询、证据、验链与自动升级", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "预算与异步执行",
+      "status": "confirmed",
+      "children": [
+        {"label": "Intent 收敛、预算预留、租约与重复 Attempt", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "未知平台接入",
+      "status": "confirmed",
+      "children": [
+        {"label": "候选资产、正式调查和双决定人工审核", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "持久化与投影",
+      "status": "confirmed",
+      "children": [
+        {"label": "规范树图、Outbox、Neo4j fallback 与恢复", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "安全与生命周期",
+      "status": "confirmed",
+      "children": [
+        {"label": "KMS、原始读取审计、留存、Hold 和删除墓碑", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "收敛验证",
+      "status": "confirmed",
+      "children": [
+        {"label": "故障注入、Prompt 对抗、回放限制与验收报告", "status": "confirmed", "children": []}
+      ]
+    }
+  ]
+}

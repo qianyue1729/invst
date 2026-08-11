@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "human-wait-interrupt.v1",
+      "default": "human-wait-interrupt.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "review_session_id": {
+      "format": "uuid",
+      "title": "Review Session Id",
+      "type": "string"
+    },
+    "state_version": {
+      "minimum": 0,
+      "title": "State Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "case_id",
+    "review_session_id",
+    "state_version"
+  ],
+  "title": "HumanWaitInterrupt",
+  "type": "object"
+}

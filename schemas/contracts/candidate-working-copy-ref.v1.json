@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Adapter",
+      "type": "object"
+    },
+    "candidate_id": {
+      "format": "uuid",
+      "title": "Candidate Id",
+      "type": "string"
+    },
+    "capability_snapshot_id": {
+      "format": "uuid",
+      "title": "Capability Snapshot Id",
+      "type": "string"
+    },
+    "combination": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Combination",
+      "type": "object"
+    },
+    "content_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Digest",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "candidate-working-copy-ref.v1",
+      "default": "candidate-working-copy-ref.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "data_source_instance_id": {
+      "format": "uuid",
+      "title": "Data Source Instance Id",
+      "type": "string"
+    },
+    "deployment_id": {
+      "format": "uuid",
+      "title": "Deployment Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ACTIVE",
+        "PROMOTED",
+        "DISCARDED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "strategy": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Strategy",
+      "type": "object"
+    }
+  },
+  "required": [
+    "candidate_id",
+    "deployment_id",
+    "data_source_instance_id",
+    "capability_snapshot_id",
+    "content_digest",
+    "status",
+    "adapter",
+    "strategy",
+    "combination"
+  ],
+  "title": "CandidateWorkingCopyRef",
+  "type": "object"
+}

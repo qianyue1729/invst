@@ -1,0 +1,89 @@
+{
+  "contract_version": "deep-agents-demo-verification.v4",
+  "verified_at": "2026-08-11T15:31:00+08:00",
+  "backend": {
+    "graph_id": "alert_tracing",
+    "deployment_url": "http://127.0.0.1:2024",
+    "mode": "auto:deepseek",
+    "health": "PASS",
+    "assistant_search": "PASS",
+    "thread_create": "PASS",
+    "model_catalog": "PASS",
+    "configured_model_present": true,
+    "minimal_stream_completion": "PASS",
+    "deep_agent_run_wait": "PASS",
+    "credentials_redacted": true,
+    "tls_verification": "DISABLED_BY_ENV_LOCAL_DEMO_ONLY"
+  },
+  "frontend": {
+    "repository": "https://github.com/langchain-ai/deep-agents-ui.git",
+    "commit": "f6a4f34565b42688be06498031fc9351c152614e",
+    "url": "http://127.0.0.1:3000",
+    "production_build": "PASS",
+    "lint_errors": 0,
+    "lint_upstream_warnings": 4,
+    "browser_message_round_trip": "PASS",
+    "investigation_thread_id": "019fefb2-2391-7781-996f-4899dd2ae81c",
+    "investigation_report_layers": "PASS",
+    "state_evidence_files": 4,
+    "multiround_trace_dialog": "PASS"
+  },
+  "public_dataset": {
+    "id": "splunk-attack-data:first-time-windows-service",
+    "repository": "https://github.com/splunk/attack_data",
+    "dataset_page": "https://research.splunk.com/attack_data/cc9b2672-efc9-11eb-926b-550bf0943fbb/",
+    "commit": "4145e8b60fd8a3d44bc2170d1eb343fe7247387b",
+    "license": "Apache-2.0",
+    "verified_files": 6,
+    "total_records": 48831,
+    "normalized_observed_facts": 10,
+    "graph_nodes": 13,
+    "graph_edges": 10,
+    "backend_investigation_thread_id": "019fefb2-2391-7781-996f-4899dd2ae81c",
+    "task_id": "019fefb2-292d-704c-a67e-d44ef8a4081f",
+    "case_id": "019fefb2-292d-7004-a3dc-90a465acd7a7",
+    "deep_agent_activations": 3,
+    "committed_rounds": 2,
+    "query_actions": 2,
+    "query_attempts": 2,
+    "receipts": [
+      "019fefb3-0a98-74a2-bf44-4fed4bfc02b9",
+      "019fefb5-a2a6-7897-aa9f-064de4803c1a"
+    ],
+    "round_barrier_wakeups": 2,
+    "real_model_invocations": 10,
+    "elapsed_seconds": 415.2,
+    "gateway_calls": [
+      "gateway.submit_investigation_intents",
+      "gateway.submit_evidence_review",
+      "gateway.request_conclusion",
+      "gateway.submit_conclusion_candidate"
+    ],
+    "minimum_round_gate": "PASS",
+    "deterministic_conclusion_verifier": "PASS",
+    "provider_timeout_retry_wakeup_test": "PASS",
+    "provenance_verification": "PASS",
+    "evidence_layer_separation": "PASS",
+    "scope": "PUBLIC_ATTACK_RANGE_SIMULATION_ONLY"
+  },
+  "security_boundary": {
+    "allowed_tools": "EXACT_PHASE_SCOPED_GATEWAY_PROJECTION",
+    "external_data_execution": "READ_ONLY_QUERY_WORKER_ONLY",
+    "wire_tool_name_codec": "PASS",
+    "filesystem": "DISABLED",
+    "shell": "DISABLED",
+    "general_subagent": "DISABLED",
+    "memory": "DISABLED",
+    "checkpointer": "SERVER_MANAGED_OUTER_GRAPH_ONLY",
+    "production_data": "NOT_CONNECTED"
+  },
+  "regression": {
+    "pytest": "140 passed",
+    "ruff": "PASS",
+    "basedpyright": "PASS",
+    "schema_check": "PASS",
+    "no_close_capability": "PASS",
+    "automated_release_gates": "PASS",
+    "release_eligible": false
+  }
+}

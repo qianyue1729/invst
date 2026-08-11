@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "RoundState": {
+      "enum": [
+        "PLANNING",
+        "COMPILING",
+        "ACTIONS_PENDING",
+        "EVIDENCE_REVIEW",
+        "READY_TO_COMMIT",
+        "COMMITTED",
+        "ABORTED",
+        "BLOCKED"
+      ],
+      "title": "RoundState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "action_set_digest": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Action Set Digest"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "round-state.v1",
+      "default": "round-state.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "input_commit_id": {
+      "format": "uuid",
+      "title": "Input Commit Id",
+      "type": "string"
+    },
+    "output_commit_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output Commit Id"
+    },
+    "round_id": {
+      "format": "uuid",
+      "title": "Round Id",
+      "type": "string"
+    },
+    "round_no": {
+      "minimum": 0,
+      "title": "Round No",
+      "type": "integer"
+    },
+    "state": {
+      "$ref": "#/$defs/RoundState"
+    }
+  },
+  "required": [
+    "round_id",
+    "case_id",
+    "round_no",
+    "input_commit_id",
+    "state"
+  ],
+  "title": "RoundStateSnapshot",
+  "type": "object"
+}

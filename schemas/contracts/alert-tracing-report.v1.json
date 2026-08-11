@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "EntityType": {
+      "enum": [
+        "HOST",
+        "ACCOUNT",
+        "IP",
+        "DOMAIN",
+        "URL",
+        "FILE",
+        "PROCESS",
+        "CLOUD_RESOURCE"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "ExternalActionStatus": {
+      "enum": [
+        "NOT_REQUIRED",
+        "PENDING",
+        "ESCALATED",
+        "REJECTED",
+        "UNKNOWN",
+        "FAILED"
+      ],
+      "title": "ExternalActionStatus",
+      "type": "string"
+    },
+    "InvestigationResult": {
+      "enum": [
+        "SUCCEEDED",
+        "INCONCLUSIVE",
+        "BLOCKED"
+      ],
+      "title": "InvestigationResult",
+      "type": "string"
+    },
+    "ReportEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "display_value": {
+          "minLength": 1,
+          "title": "Display Value",
+          "type": "string"
+        },
+        "entity_id": {
+          "format": "uuid",
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/EntityType"
+        }
+      },
+      "required": [
+        "entity_id",
+        "entity_type",
+        "display_value"
+      ],
+      "title": "ReportEntity",
+      "type": "object"
+    },
+    "ReportPath": {
+      "additionalProperties": false,
+      "properties": {
+        "entities": {
+          "items": {
+            "$ref": "#/$defs/ReportEntity"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Entities",
+          "type": "array"
+        },
+        "relations": {
+          "items": {
+            "$ref": "#/$defs/ReportRelation"
+          },
+          "maxItems": 1000,
+          "title": "Relations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "relations"
+      ],
+      "title": "ReportPath",
+      "type": "object"
+    },
+    "ReportRelation": {
+      "additionalProperties": false,
+      "properties": {
+        "from_entity_id": {
+          "format": "uuid",
+          "title": "From Entity Id",
+          "type": "string"
+        },
+        "observed_fact_ref": {
+          "format": "uuid",
+          "title": "Observed Fact Ref",
+          "type": "string"
+        },
+        "receipt_ref": {
+          "format": "uuid",
+          "title": "Receipt Ref",
+          "type": "string"
+        },
+        "relation_id": {
+          "format": "uuid",
+          "title": "Relation Id",
+          "type": "string"
+        },
+        "relation_type": {
+          "minLength": 1,
+          "title": "Relation Type",
+          "type": "string"
+        },
+        "to_entity_id": {
+          "format": "uuid",
+          "title": "To Entity Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "relation_id",
+        "relation_type",
+        "from_entity_id",
+        "to_entity_id",
+        "observed_fact_ref",
+        "receipt_ref"
+      ],
+      "title": "ReportRelation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "asset_bundle_version_id": {
+      "format": "uuid",
+      "title": "Asset Bundle Version Id",
+      "type": "string"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "alert-tracing-report.v1",
+      "default": "alert-tracing-report.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "excluded_branch_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Excluded Branch Refs",
+      "type": "array"
+    },
+    "external_action_status": {
+      "$ref": "#/$defs/ExternalActionStatus"
+    },
+    "fact_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Fact Refs",
+      "type": "array"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "main_path": {
+      "$ref": "#/$defs/ReportPath"
+    },
+    "missing_evidence": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Missing Evidence",
+      "type": "array"
+    },
+    "other_valid_paths": {
+      "items": {
+        "$ref": "#/$defs/ReportPath"
+      },
+      "maxItems": 100,
+      "title": "Other Valid Paths",
+      "type": "array"
+    },
+    "receipt_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Receipt Refs",
+      "type": "array"
+    },
+    "result": {
+      "$ref": "#/$defs/InvestigationResult"
+    },
+    "strategy_version_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Strategy Version Ref",
+      "type": "string"
+    },
+    "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "task_id",
+    "case_id",
+    "result",
+    "main_path",
+    "fact_refs",
+    "receipt_refs",
+    "strategy_version_ref",
+    "asset_bundle_version_id",
+    "external_action_status",
+    "generated_at"
+  ],
+  "title": "AlertTracingReport",
+  "type": "object"
+}

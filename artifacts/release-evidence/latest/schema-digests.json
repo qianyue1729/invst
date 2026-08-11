@@ -1,0 +1,146 @@
+[
+  {
+    "path": "schemas/contracts/activation-final.v1.json",
+    "sha256": "9fccbefc2949a83efb5a93d274048cf831bfa6f130d266314c8a175c36205a47"
+  },
+  {
+    "path": "schemas/contracts/agent-activation.v1.json",
+    "sha256": "71d568a9e87699f0b8eb897cc4e8222c2599daa113ece0143e51f7fa06277e20"
+  },
+  {
+    "path": "schemas/contracts/agent-dispatch.v1.json",
+    "sha256": "e1571eb6bee32c1ab331b4605fe8aa7f08a608e49dd42ff2a946eef31769755b"
+  },
+  {
+    "path": "schemas/contracts/alert-tracing-report.v1.json",
+    "sha256": "b01722876a5f897095c927d4d9f1b7e34aefae2426edbe283a74192a1bb80089"
+  },
+  {
+    "path": "schemas/contracts/alert-tracing-task-list.v1.json",
+    "sha256": "d74a207cb839bf196d9266102b7c541664633aaecc8c08576fcae9e6ebf5a9d8"
+  },
+  {
+    "path": "schemas/contracts/alert-tracing-task-status.v1.json",
+    "sha256": "bee8d6f14bb889297cccf3e459a06f55ff9150378a2d468546181abcce4b479e"
+  },
+  {
+    "path": "schemas/contracts/candidate-working-copy-ref.v1.json",
+    "sha256": "09e627a2ed5a5d733dc036569b3154a65cfa062bde47d2c182259ef60ad9b009"
+  },
+  {
+    "path": "schemas/contracts/canonical-graph-snapshot.v1.json",
+    "sha256": "02be7c30030d998b6e2fa9ee293dc06c81c155481b8772713140d226250b0256"
+  },
+  {
+    "path": "schemas/contracts/capability-adaptation-output.v1.json",
+    "sha256": "ab93ed5683e0ae6b2f5c1b9a171a65bd95eb0b2864043768bd5c0ea643ee608a"
+  },
+  {
+    "path": "schemas/contracts/case-conclusion-output.v1.json",
+    "sha256": "a4759633dfa78773d8ff5e3dc154d89061a853829a33a4504efb314143e5d571"
+  },
+  {
+    "path": "schemas/contracts/case-state.v1.json",
+    "sha256": "976596bb4cd14b02c7f4a8cb615c1a39994943a48150eafaec74d9878a3035e4"
+  },
+  {
+    "path": "schemas/contracts/compiled-query-plan.v1.json",
+    "sha256": "b7feaafd7fca295ab28548b183f909f1b943fc01e58239e63710a322e6f8c4ba"
+  },
+  {
+    "path": "schemas/contracts/evidence-review-output.v1.json",
+    "sha256": "89e241034cce7d216cc96ad0f17cc1f8b61fa7c9b3ae58970a45a7a2b192c3c8"
+  },
+  {
+    "path": "schemas/contracts/evidence-subgraph-result.v1.json",
+    "sha256": "c7d0519f3e546c190c9e959d6007b35f9d6d98ce9f2077bff711b00606a7eaee"
+  },
+  {
+    "path": "schemas/contracts/frontier-planning-output.v1.json",
+    "sha256": "0d334d0286315948079ac22c5adb9bc308f322b7c0a44629257c965a5ca42139"
+  },
+  {
+    "path": "schemas/contracts/gateway-response.v1.json",
+    "sha256": "48b4f7aca3a232d646a00339f3ad6f7466d5ead4dcad9ad25e058ddb5e1765db"
+  },
+  {
+    "path": "schemas/contracts/human-wait-interrupt.v1.json",
+    "sha256": "9461a5ebdcfa85b5b2f5dce01c5ee3741c34bf2c32c4c8e1b18a5b6c0c4ff563"
+  },
+  {
+    "path": "schemas/contracts/intent-compiler-request.v1.json",
+    "sha256": "d8a23510bba87cef0a0681dda3249d9d7222080f5f30f55ca894233188de91dc"
+  },
+  {
+    "path": "schemas/contracts/intent-refinement-feedback.v1.json",
+    "sha256": "56b79eceabc4d3a36edd70db059ae5daa7deee9ac84ba8c23ef6237445024fc3"
+  },
+  {
+    "path": "schemas/contracts/phase-invocation.v1.json",
+    "sha256": "21bd6047996e7ca5de97c398f91b4e36c062fdd255d9fad7c257604bd83d800b"
+  },
+  {
+    "path": "schemas/contracts/query-action-state.v1.json",
+    "sha256": "567d90469af3d404c1c80e11745f972639b5121178a62ba15eaadd4fd02a666f"
+  },
+  {
+    "path": "schemas/contracts/query-attempt-state.v1.json",
+    "sha256": "f76e756318c0e83e62943f17cfa71c972b702a4ff7cc30f2326dd540c08f53bd"
+  },
+  {
+    "path": "schemas/contracts/raw-fragment-handle.v1.json",
+    "sha256": "e95c6a36510677a192108595c7a48c877d6bd27b66058ef69234623c680627aa"
+  },
+  {
+    "path": "schemas/contracts/raw-fragment-request.v1.json",
+    "sha256": "4a7eaaa5484a40271c7e0744723c5067703a73dfe8d0ca1437862c1911348da7"
+  },
+  {
+    "path": "schemas/contracts/raw-read-principal.v1.json",
+    "sha256": "0d12014d2b07da04d7f2de9b679f0d7c3b16c5e464945fd1100fd886335c3281"
+  },
+  {
+    "path": "schemas/contracts/request-metadata.v1.json",
+    "sha256": "de136f50e88aed241bcdc5d5bb3e38877549272d0809667a9052f718c24d33a7"
+  },
+  {
+    "path": "schemas/contracts/review-session-ref.v1.json",
+    "sha256": "e00bbe5fd6755817aadd111169bad920cc1e783f1ae447d94d925ef6b1c2b895"
+  },
+  {
+    "path": "schemas/contracts/round-state.v1.json",
+    "sha256": "e070c3e729c429714e652dd768ba42e674184778b66d3004d010d27972606db1"
+  },
+  {
+    "path": "schemas/contracts/runtime-task-envelope.v1.json",
+    "sha256": "105b1a445b18d1545740b5e9424d092e012e7831af64366c2a5f1991c2019d08"
+  },
+  {
+    "path": "schemas/contracts/settings.v1.json",
+    "sha256": "2ab0c526a36bc61e3270346949603dd981e1b5328c42df7d726551d96c2df20c"
+  },
+  {
+    "path": "schemas/contracts/sop-decision.v1.json",
+    "sha256": "320f881830a68dd6d080610a0e5abd2bef9a1769ff8f81724aa4575d1407a043"
+  },
+  {
+    "path": "schemas/contracts/start-alert-tracing-request.v1.json",
+    "sha256": "15697ef912dd3708f5a850ac671dabbc0d37f5b32f7e0209a11e7ee6dc11e491"
+  },
+  {
+    "path": "schemas/contracts/start-alert-tracing-result.v1.json",
+    "sha256": "e8671c2bc86b0f2ef03fdfe60a9a1c12f923837e022f6dc68fb801ea2440ff1c"
+  },
+  {
+    "path": "schemas/contracts/submit-review-decisions-request.v1.json",
+    "sha256": "13a78b2247600b880b7cee76223a9da2cbb90b4da639d253503e6ca8ff8a082e"
+  },
+  {
+    "path": "schemas/contracts/submit-review-decisions-result.v1.json",
+    "sha256": "932efaacb904a113533f69c04928cc2bb5d163e16e45a4cfd58671296e965ba8"
+  },
+  {
+    "path": "schemas/contracts/wakeup-event.v1.json",
+    "sha256": "c4fe4d26988475815cd3acfd2f3c9bbabec83fa6579f55389fe8d652ef98471b"
+  }
+]

@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "EntityType": {
+      "enum": [
+        "HOST",
+        "ACCOUNT",
+        "IP",
+        "DOMAIN",
+        "URL",
+        "FILE",
+        "PROCESS",
+        "CLOUD_RESOURCE"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "InitialEntityRef": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_value": {
+          "minLength": 1,
+          "title": "Canonical Value",
+          "type": "string"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/EntityType"
+        },
+        "source_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Source Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_type",
+        "canonical_value",
+        "source_ref"
+      ],
+      "title": "InitialEntityRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alert_external_ref": {
+      "minLength": 1,
+      "title": "Alert External Ref",
+      "type": "string"
+    },
+    "alert_source_instance_id": {
+      "format": "uuid",
+      "title": "Alert Source Instance Id",
+      "type": "string"
+    },
+    "allowed_time_end": {
+      "format": "date-time",
+      "title": "Allowed Time End",
+      "type": "string"
+    },
+    "allowed_time_start": {
+      "format": "date-time",
+      "title": "Allowed Time Start",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "start-alert-tracing-request.v1",
+      "default": "start-alert-tracing-request.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "initial_entities": {
+      "items": {
+        "$ref": "#/$defs/InitialEntityRef"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Initial Entities",
+      "type": "array"
+    },
+    "user_reason": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "User Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alert_external_ref",
+    "alert_source_instance_id",
+    "allowed_time_start",
+    "allowed_time_end",
+    "initial_entities",
+    "user_reason"
+  ],
+  "title": "StartAlertTracingRequest",
+  "type": "object"
+}

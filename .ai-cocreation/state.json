@@ -1,0 +1,577 @@
+{
+  "schema_version": "1.1",
+  "project_id": "第三方告警溯源产品",
+  "title": "第三方告警溯源产品",
+  "objective": "为安全分析师提供基于第三方告警和可用安全数据的可核验证据溯源，定位攻击入口或给出可解释的未决与阻塞结果",
+  "phase": "build_ready",
+  "created_at": "2026-08-10T03:02:20Z",
+  "updated_at": "2026-08-10T08:12:44Z",
+  "decision_index": {
+    "D-001": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "自动调查与自动定案：系统直接输出最终结论，并具备自动关闭或升级告警的产品能力",
+      "updated_at": "2026-08-10T03:04:29Z",
+      "artifact": "spec",
+      "domain": "outcome"
+    },
+    "D-002": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "非对称且按适配资产状态授权：已批准适配包下，满足完整证据策略时自动升级；候选适配模式下可以自动调查和形成结论，但升级前必须人工确认；未决或阻塞转人工；首版禁止自动关闭告警",
+      "updated_at": "2026-08-10T03:45:40Z",
+      "artifact": "spec",
+      "domain": "scope"
+    },
+    "D-003": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "确认完整初始入口链：已观察证据连接外部入口或投递、目标实体与告警事件；实体、资产和时间一致；每条关系可追溯至原始事件或查询回执",
+      "updated_at": "2026-08-10T03:07:52Z",
+      "artifact": "spec",
+      "domain": "evidence"
+    },
+    "D-004": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "两级 Agent 架构：Main Deep Agent 负责委派；AlertTracing SubAgent 负责案件语义 SOP loop；Gateway/PostgreSQL 状态机负责合法迁移、验证、执行和持久化。",
+      "updated_at": "2026-08-10T06:53:27Z",
+      "artifact": "design",
+      "domain": "responsibility"
+    },
+    "D-005": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "产品级包含 Main Agent 与 AlertTracing SubAgent；每个案件一个有状态 subagent thread。线程只保存 SOP 控制与摘要引用，调查树、证据图和 PostgreSQL case state 仍是唯一案件事实源。",
+      "updated_at": "2026-08-10T06:53:27Z",
+      "artifact": "design",
+      "domain": "state"
+    },
+    "D-006": {
+      "revision": 4,
+      "status": "confirmed",
+      "choice": "四个语义能力保留为 SOP phase contracts：capability-adaptation、frontier-planning、evidence-review、case-conclusion；同一 AlertTracing SubAgent 根据 canonical phase 使用当前合同，Gateway 动态限制 Tool。",
+      "updated_at": "2026-08-10T06:53:27Z",
+      "artifact": "design",
+      "domain": "responsibility"
+    },
+    "D-007": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "混合模式：编排器首次推送版本化基础快照；Skill 在信息不足时可调用少量受预算约束的只读状态 Tool 扩展上下文；Agent不拥有外部 MCP、持久化写入或终态变更能力",
+      "updated_at": "2026-08-10T03:24:10Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-008": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "轮次语义 + 事件驱动执行：规划、统一准入、树图提交与终态判断仍以轮次为边界；轮内多个查询动作可异步执行；全部动作进入终态后通过轮次屏障统一提交",
+      "updated_at": "2026-08-10T03:26:30Z",
+      "artifact": "design",
+      "domain": "concurrency"
+    },
+    "D-009": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "数据库持久动作队列 + 进程内 Worker：动作先持久化，Worker 以租约领取；重启后恢复租约过期动作；首版不引入外部消息队列",
+      "updated_at": "2026-08-10T03:28:30Z",
+      "artifact": "design",
+      "domain": "persistence"
+    },
+    "D-010": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "至少一次执行，允许只读查询重复：一个 QueryAction 可有多个 QueryAttempt；每次真实尝试有独立不可变回执；沿用逻辑幂等键并生成新 attempt_id；首个有效成功结果为规范结果，重复成功仅审计不重复入图；全部真实尝试计入预算；重试耗尽进入明确失败终态",
+      "updated_at": "2026-08-10T03:31:09Z",
+      "artifact": "design",
+      "domain": "failure"
+    },
+    "D-011": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "按确定性错误范围分级：ATTEMPT_LOCAL 在动作内重试；ACTION_LOCAL 只影响对应动作和分支；CAPABILITY_SCOPED 阻塞依赖该能力的分支；CASE_SCOPED 在关键输入或所有必需能力不可用时阻塞案件；SYSTEM_CONSISTENCY 导致本轮回滚并停止推进",
+      "updated_at": "2026-08-10T03:33:53Z",
+      "artifact": "design",
+      "domain": "failure"
+    },
+    "D-012": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "探索—固化双态：首次遇到未知平台或未知 Schema 时动态发现能力，由模型生成候选查询、适配映射和调查策略；候选通过验证与晋升流程后固化为版本化适配包和策略包；后续案件优先使用已固化资产",
+      "updated_at": "2026-08-10T03:36:19Z",
+      "artifact": "design",
+      "domain": "extensibility"
+    },
+    "D-013": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "首次接入时，模型生成的候选查询通过 Schema 校验和确定性硬边界校验后即可真实执行，结果直接参与正式调查，不进入隔离观察区；后续由人在循环中评审并收敛为可加载的版本化适配包和策略包",
+      "updated_at": "2026-08-10T03:44:04Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-014": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "候选查询通过硬校验后自动执行并参与正式调查；结果携带候选适配来源；系统可形成完整结论，但候选适配包尚未晋升时，任何外部自动升级必须由人确认；人工同时审核案件结论、字段映射、查询语义和候选策略；资产晋升后后续案件恢复自动升级",
+      "updated_at": "2026-08-10T03:45:40Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-015": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "以人工批准作为唯一晋升 Gate；Schema、只读权限、租户范围、时间窗和预算等运行时硬校验持续生效，但不要求独立自动化验证套件成为资产晋升门槛",
+      "updated_at": "2026-08-10T03:46:41Z",
+      "artifact": "design",
+      "domain": "governance"
+    },
+    "D-016": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "一名具备授权角色的审核人可以整体批准适配包、策略包及其组合；不强制双人或双职责审批；模型、资产作者和普通分析师不能自动获得批准权",
+      "updated_at": "2026-08-10T03:47:36Z",
+      "artifact": "design",
+      "domain": "governance"
+    },
+    "D-017": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "首版单租户部署内，一次批准后对该部署中的所有第三方平台和数据源实例无条件加载；不要求实例级重新审批或兼容性激活 Gate；每次执行仍检查具体连接的只读权限、Schema、留存期、速率和预算。跨租户复用不在首版范围",
+      "updated_at": "2026-08-10T04:01:41Z",
+      "artifact": "design",
+      "domain": "rollout"
+    },
+    "D-018": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "前向撤销：撤销后只禁止新案件加载该资产；已经绑定该版本的活动案件继续运行，不强制取消查询、回滚轮次或冻结自动升级；系统记录受影响案件和资产版本供后续审计",
+      "updated_at": "2026-08-10T03:49:45Z",
+      "artifact": "design",
+      "domain": "rollback"
+    },
+    "D-019": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "已批准资产模式下，案件创建时固定不可变适配包、策略包和组合版本直到终态；候选探索模式例外：同一案件引用一个可原地覆盖的候选工作副本，批准前不固定内容版本且不保留旧候选内容；批准后的最终资产版本只对之后创建的案件自动加载",
+      "updated_at": "2026-08-10T04:30:53Z",
+      "artifact": "design",
+      "domain": "lifecycle"
+    },
+    "D-020": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "PostgreSQL 保存版本化规范调查树与证据图并在每轮单事务提交；QueryAction、QueryAttempt、Receipt、原始对象、审批和关键执行变化保持不可变审计；Neo4j 为可重建投影。候选适配包与策略包是唯一例外：批准前允许原地覆盖且不保留候选内容历史，批准后冻结不可变版本",
+      "updated_at": "2026-08-10T04:30:53Z",
+      "artifact": "design",
+      "domain": "persistence"
+    },
+    "D-021": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "每次 Skill 调用固定树版本、图版本和 commit_id；Neo4j 只读 Tool 只返回精确 commit_id 的投影；该版本未完成投影时透明回退 PostgreSQL 规范图；返回标注 neo4j_projection 或 postgres_canonical；人工可视化显示投影延迟",
+      "updated_at": "2026-08-10T03:58:06Z",
+      "artifact": "design",
+      "domain": "consistency"
+    },
+    "D-022": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "每次 QueryAttempt 的原始响应进入按部署、数据源实例和案件隔离的不可变对象存储；PostgreSQL Receipt 保存对象引用、内容摘要、Schema 版本和采集范围，并保存规范化观察与正式证据；每项证据可追溯到 Attempt、Receipt、原始对象和具体记录位置；可基于原始对象重新规范化；首版不引入租户维度",
+      "updated_at": "2026-08-10T04:01:42Z",
+      "artifact": "design",
+      "domain": "persistence"
+    },
+    "D-023": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "按租户和数据类别配置保留策略；原始响应、规范化观察、正式证据和审计记录可使用不同期限；原始对象至少保留到案件终态、人工审核和相关适配资产晋升完成；活动引用不得自动删除；法律或安全 Hold 可暂停删除；删除后保留摘要、墓碑、删除时间和批准依据；具体天数在实现配置中确定",
+      "updated_at": "2026-08-10T04:02:41Z",
+      "artifact": "design",
+      "domain": "lifecycle"
+    },
+    "D-024": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "租户级信封加密：每个原始对象使用独立数据密钥，数据密钥由租户范围主密钥封装；主密钥由外部 KMS/HSM 管理，系统只保存密钥引用；解密通过受审计服务；资产批准权不自动授予原始数据读取权；删除对象时销毁对应密钥材料并保留摘要与墓碑；KMS 不可用时不得降级为明文",
+      "updated_at": "2026-08-10T04:03:54Z",
+      "artifact": "design",
+      "domain": "security"
+    },
+    "D-025": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "Gateway 按 canonical phase 动态暴露最小 Tool；原始片段只在 evidence-review 的临时模型上下文中出现，不进入 subagent checkpoint 或后续 phase 历史；Agent 永不获得对象地址、密钥或凭据。",
+      "updated_at": "2026-08-10T06:53:28Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-026": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "在未知平台、未知 Schema 或 Schema 漂移时，提出 MCP 能力解释、字段语义映射指导、查询配方候选以及适配包和策略包草案；不生成可执行 Normalizer 规则或 Python 代码。运行期字段规范化由 evidence-review 模型依据这些语义资产直接完成",
+      "updated_at": "2026-08-10T05:15:19Z",
+      "artifact": "design",
+      "domain": "responsibility"
+    },
+    "D-027": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "编排器首次提供 MCP 身份版本、Tool 描述索引、Schema 摘要指纹、租户约束和已有资产兼容信息；Skill 可按需调用只读元数据 Tool 获取完整 Schema、枚举字段说明、能力声明、版本差异和已批准语义定义；Skill 不直接执行数据查询，候选查询配方必须由编排器转为 QueryAction，经硬校验和 Worker 正式执行",
+      "updated_at": "2026-08-10T04:17:08Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-028": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "四层运行指令：Core Policy > Alert Tracing SOP > canonical Phase Contract/Runtime Envelope > 外部数据与 Tool 结果。Phase 和 allowed_actions 由 Gateway 注入，模型不得自选。",
+      "updated_at": "2026-08-10T06:53:28Z",
+      "artifact": "design",
+      "domain": "instruction"
+    },
+    "D-029": {
+      "revision": 4,
+      "status": "confirmed",
+      "choice": "增加 Supervisor Plane；Main Agent 只启动、检查、列出和读取报告。AlertTracing SubAgent 只调用 state-aware Gateway；Gateway 再访问 Context、Orchestration、Execution 和 Governance 后端。update/cancel/审批不直接暴露给模型。",
+      "updated_at": "2026-08-10T06:53:28Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-030": {
+      "revision": 4,
+      "status": "confirmed",
+      "choice": "Main Deep Agent 注册异步 alert-tracing 子 Agent；首版同部署 ASGI。子 Agent 为有状态 Tool-calling loop，使用 state-aware middleware 和 phase contracts；无 Shell、文件写入、generic MCP、memory 或递归 subagent。",
+      "updated_at": "2026-08-10T06:53:28Z",
+      "artifact": "design",
+      "domain": "runtime"
+    },
+    "D-031": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "Main thread 保存 async task 元数据；每个案件独立 subagent thread 保存 case_id、canonical phase/version、等待/恢复引用和摘要，不保存完整树图、原始数据、长期证据消息或终态事实。task_id、subagent_thread_id 与 case_id 通过 AgentDispatch 映射。",
+      "updated_at": "2026-08-10T06:53:28Z",
+      "artifact": "design",
+      "domain": "persistence"
+    },
+    "D-032": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "一个 LangGraph Interrupt 审核会话展示案件结论、证据链、动态查询回执、原始与规范字段对照、候选资产、Schema 权限预算和失败信息；审核人分别提交不可变的 CaseEscalationDecision 与 AssetPromotionDecision，可组合为两者批准、仅案件、仅资产、两者拒绝或退回修改；同界面提交但授权语义独立",
+      "updated_at": "2026-08-10T04:28:21Z",
+      "artifact": "design",
+      "domain": "governance"
+    },
+    "D-033": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "候选资产在批准前作为可变工作副本，审核人可直接原地覆盖，系统不保留旧候选内容、旧候选快照或候选修订历史；最终人工批准后才冻结为不可变版本。查询动作、尝试、回执、原始响应和树图提交历史仍保持不可变",
+      "updated_at": "2026-08-10T04:30:53Z",
+      "artifact": "design",
+      "domain": "lifecycle"
+    },
+    "D-034": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "简单处理：不实现自动依赖分析、局部重算或重新查询；审核页面展示当前候选内容摘要，审批请求必须携带该摘要，若候选在页面加载后被修改则以 STALE_REVIEW 拒绝并要求刷新；审核人可在刷新后直接批准，系统不保证当前案件结论由最终候选内容重新计算",
+      "updated_at": "2026-08-10T04:32:14Z",
+      "artifact": "design",
+      "domain": "governance"
+    },
+    "D-035": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "模型只生成平台无关的结构化 InvestigationIntent；LangGraph 的确定性节点调用 intent-to-query 编译 MCP，使用当前适配资产和能力 Schema 生成并冻结 QueryPlan。若估算超出权限、时间窗、行数、调用次数或成本预算，编译 MCP 不创建 QueryAction，而是返回结构化 IntentRefinementFeedback，由 frontier-planning 重新给出更收敛的 Intent；QueryPlan 通过后才创建动作并由 Worker 调用第三方 MCP",
+      "updated_at": "2026-08-10T04:35:33Z",
+      "artifact": "design",
+      "domain": "interface"
+    },
+    "D-036": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "有限重试并要求单调收敛：新 Intent 在时间窗、实体集合、字段或结果规模上不得更宽，由编译器确定性验证；最大尝试次数可配置；每次模型调用计入 Token 预算；耗尽后不创建 QueryAction，将方向标记为 BUDGET_EXHAUSTED 或 UNCOMPILABLE，案件继续其他分支",
+      "updated_at": "2026-08-10T04:38:49Z",
+      "artifact": "design",
+      "domain": "failure"
+    },
+    "D-037": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "Intent 完全平台无关，不允许指定 MCP、Tool、模板、Query ID、平台字段、SQL/DSL 或参数绑定；只表达证据缺口、带来源的目标实体、待验证关系或活动、时间语义、期望证据类型、调查理由和优先级；intent-to-query 根据适配资产、能力 Schema 和预算决定具体 QueryPlan",
+      "updated_at": "2026-08-10T04:41:00Z",
+      "artifact": "design",
+      "domain": "interface"
+    },
+    "D-038": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "三层分离保留，但 ObservedFact 包括两类：原始结构化直接观察，以及模型生成但具有精确原始字段绑定、并通过结构/租户/时间/来源硬校验的 NormalizedObservation。ExternalClaim 存声明层；模型新增因果关系或无原始绑定的推断留在 Hypothesis/SemanticInference。自动成功策略只读取 ObservedFact",
+      "updated_at": "2026-08-10T05:18:17Z",
+      "artifact": "design",
+      "domain": "evidence"
+    },
+    "D-039": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "新增 case-conclusion Skill：综合调查树和证据图，输出建议终态、入口、跨资产关系子图、ObservedFact 引用、排除分支、缺失证据和策略版本。确定性 ConclusionVerifier 校验事实属于当前案件、关系来自观察层、子图连通、实体租户资产一致、时间约束、Receipt 可追溯和最低策略约束。已批准资产模式验证通过才可自动升级；候选适配模式仍需人工确认",
+      "updated_at": "2026-08-10T04:50:46Z",
+      "artifact": "design",
+      "domain": "evidence"
+    },
+    "D-040": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "有界修正并按失败原因路由：Verifier 返回引用、事实类型、连通性、租户资产实体、时间、来源和策略约束等结构化失败；case-conclusion 只能重选或重组已有事实和终态，不能改图或造事实；修正次数受限并计入 Token 预算；仍失败且有前沿预算则回 frontier-planning，分支或预算耗尽则 INCONCLUSIVE，规范数据损坏或来源异常则 BLOCKED",
+      "updated_at": "2026-08-10T04:52:29Z",
+      "artifact": "design",
+      "domain": "failure"
+    },
+    "D-041": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "case-conclusion 可输出多个 EntryPathCandidate，每条链独立绑定节点、关系、ObservedFact 和 Receipt，并由 ConclusionVerifier 分别验证；至少一条完整链满足策略即可成功；模型可按证据完整度、告警关联和解释力推荐主链，但排序不改变其他验证链的事实地位；报告展示主链、备选有效链和无法区分原因",
+      "updated_at": "2026-08-10T04:54:18Z",
+      "artifact": "design",
+      "domain": "output"
+    },
+    "D-042": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "分层预算并在创建 QueryAction 时原子预留：租户控制总速率成本，案件控制查询返回量 Token 与总时长，轮次控制动作和返回量，Action 保存预计消耗，Attempt 记录实际消耗；编译估算，PostgreSQL 原子预留，失败则返回 Intent 收敛反馈；Worker 按实际结算并释放未用额度；重复真实尝试全部计费；超时取消只释放未发生部分",
+      "updated_at": "2026-08-10T04:59:45Z",
+      "artifact": "design",
+      "domain": "cost"
+    },
+    "D-043": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "AlertTracing SubAgent 在 Gateway 返回的 allowed_actions 内决定下一项 SOP 动作；预算耗尽、屏障等待、案件阻塞、系统一致性、事实准入和终态资格仍是 Gateway/Verifier 不可覆盖的硬条件。",
+      "updated_at": "2026-08-10T06:53:29Z",
+      "artifact": "design",
+      "domain": "control"
+    },
+    "D-044": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "evidence-review 模型直接读取预算化原始响应并输出平台无关规范化观察候选及语义建议；capability-adaptation 提供平台 Schema 解释与语义映射指导，但不生成确定性规则或代码；每个候选字段仍必须引用原始对象和记录位置，宿主做结构与来源硬校验",
+      "updated_at": "2026-08-10T05:15:18Z",
+      "artifact": "design",
+      "domain": "evidence"
+    },
+    "D-045": {
+      "revision": 2,
+      "status": "confirmed",
+      "choice": "不使用规则引擎或代码沙箱；由 evidence-review 模型直接把预算化原始响应规范化为平台无关观察候选，并同时处理命令行、URL、路径等语义字段；宿主只做输出 Schema、来源、租户、时间和预算等硬校验。接受结果不稳定、模型成本较高且无法可靠重放",
+      "updated_at": "2026-08-10T05:15:17Z",
+      "artifact": "design",
+      "domain": "evidence"
+    },
+    "D-046": {
+      "revision": 2,
+      "status": "superseded",
+      "choice": "已被 D-045 revision 2 取代：不生成或执行 Python Normalizer，不配置 Deep Agents Sandbox Backend，Agent 无 Shell 与文件执行能力",
+      "updated_at": "2026-08-10T05:15:17Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-048": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "采用偏简单路径：evidence-review 输出的 NormalizedObservation 只要符合结构化 Schema、引用当前案件真实原始记录、通过租户、时间、类型和来源可达性硬校验，即作为 ObservedFact 进入观察层；不增加语义规范化候选中间层。该规则只适用于有原始字段绑定的规范化观察，模型新增的因果关系或无法绑定原始字段的推断仍为 Hypothesis/SemanticInference",
+      "updated_at": "2026-08-10T05:18:16Z",
+      "artifact": "design",
+      "domain": "evidence"
+    },
+    "D-049": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "状态约束的 Agent-owned loop：Main Deep Agent 调度有状态 AlertTracing SubAgent；子 Agent 持有 SOP loop；state-aware Tool Gateway 根据 PostgreSQL canonical state machine 校验阶段、版本、预算、幂等和权限，并原子执行允许动作。",
+      "updated_at": "2026-08-10T06:52:59Z",
+      "artifact": "design",
+      "domain": "architecture"
+    },
+    "D-050": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "Main Agent 可在授权和幂等策略下异步启动 AlertTracing SubAgent、检查/列出任务并呈现 canonical case status 与正式报告；启动后不立即轮询，不能 update/cancel/审批或读取内部证据。",
+      "updated_at": "2026-08-10T06:53:56Z",
+      "artifact": "spec",
+      "domain": "interface"
+    },
+    "D-051": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "采用分层状态模型：Case 生命周期保存 RUNNING、WAITING、TERMINAL、BLOCKED 等案件级状态；SOP 阶段保存 ADAPTING、PLANNING、QUERYING、REVIEWING、CONCLUDING、VERIFYING 等语义阶段；Round、QueryAction、QueryAttempt、ReviewBatch、ConclusionAttempt 分别保存执行状态。Gateway 综合这些规范状态生成 allowed_actions；AlertTracing SubAgent 在允许动作内决定下一步，但不能任意写状态。",
+      "updated_at": "2026-08-10T07:22:20Z",
+      "artifact": "design",
+      "domain": "state"
+    },
+    "D-052": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "采用语义决策与机械事件混合驱动。AlertTracing SubAgent 在 Gateway 提供的 allowed_actions 中提交结构化 SOPDecision，决定能力适配、规划或收敛 Intent、重新规划、请求结论、修正结论或放弃分支等语义动作；Gateway 校验规范状态、前置条件和 expected_state_version 后原子应用合法迁移。查询屏障完成、重试或预算耗尽、审批到达、一致性失败及终态生效由 Gateway、Worker、Verifier 和事件处理器确定性推进。",
+      "updated_at": "2026-08-10T07:31:26Z",
+      "artifact": "design",
+      "domain": "control"
+    },
+    "D-053": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "逻辑长生命周期、物理多次有界激活：每个案件固定一个 subagent_thread_id；每次 AgentActivation 从 PostgreSQL 重读规范状态，可在激活预算内连续完成多个语义决策和 Gateway 调用；遇到查询或人工等待、终态、版本冲突、租约丢失或激活预算上限时让出；事件到达后在同一 thread 上恢复新激活。",
+      "updated_at": "2026-08-10T07:36:48Z",
+      "artifact": "design",
+      "domain": "runtime"
+    },
+    "D-054": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "LangGraph/Deep Agents 承载 Main Agent 委派、AlertTracing SubAgent 的 Tool-calling runtime、thread checkpoint、Interrupt 和事件恢复入口；不再用逐阶段节点拥有案件 SOP。PostgreSQL canonical state machine 与 state-aware Gateway 是业务状态、合法迁移和副作用的唯一控制面。",
+      "updated_at": "2026-08-10T07:36:48Z",
+      "artifact": "design",
+      "domain": "runtime"
+    },
+    "D-055": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "保存结构化、非规范的 AgentWorkingSummary：仅含当前目标、已选前沿、未决 SOP 决策和 canonical 对象引用，并绑定 state_version/commit_id；不保存自由对话历史、原始片段、完整 Tool 返回或可独立支持事实和终态的内容。摘要过期或丢失时从 PostgreSQL 重建，不阻塞案件正确恢复。",
+      "updated_at": "2026-08-10T07:36:48Z",
+      "artifact": "design",
+      "domain": "state"
+    },
+    "D-056": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "采用动态能力投影：Gateway 每次返回 canonical phase、state_version、allowed_actions 和当前 phase 的最小 Tool 集；SubAgent 只能选择允许的语义动作。所有有副作用调用都携带 expected_state_version 与幂等键，服务端再次校验，模型不能直接 set phase 或调用后端 Plane。",
+      "updated_at": "2026-08-10T07:36:49Z",
+      "artifact": "design",
+      "domain": "authority"
+    },
+    "D-057": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "每个案件同一时刻只允许一个可续租 AgentActivation 写租约；重复唤醒按 case_id、state_version 和 event_id 合并。所有 Gateway 写调用继续使用乐观版本检查与稳定幂等键；租约丢失或版本冲突时当前激活立即让出并由新激活重读规范状态。只读查询 Worker 仍可按 Round 并发。",
+      "updated_at": "2026-08-10T07:36:49Z",
+      "artifact": "design",
+      "domain": "concurrency"
+    },
+    "D-058": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "引入版本化 AutonomyPolicy：固定每个案件可由模型决定的语义动作、单次激活步骤/Token/Tool 预算、可加载 phase contracts 和需要人工 Gate 的动作；案件启动时固定版本。扩大自主权必须发布新策略版本并通过回归、对抗、恢复和成本评测，不能放宽 ObservedFact、只读、副作用、审批和终态证明不变量。",
+      "updated_at": "2026-08-10T07:36:49Z",
+      "artifact": "design",
+      "domain": "rollout"
+    },
+    "I-001": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "在同部署 ASGI Agent Protocol 上实现 SupervisorFacade，内部适配 Deep Agents/LangGraph 异步 thread/run API，Main Agent 只注册 start_alert_tracing、check_alert_tracing、list_alert_tracing、get_alert_tracing_report 四个稳定 Tool；不直接挂载默认 AsyncSubAgentMiddleware 的五 Tool 面。",
+      "updated_at": "2026-08-10T07:47:51Z",
+      "artifact": "impl",
+      "domain": "runtime"
+    },
+    "I-002": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "使用一个 Deep Agent compiled graph，配置 StateConstraintMiddleware、PhaseContractMiddleware、ActivationBudgetMiddleware 和 AuditMiddleware。每次 model call 前从 Gateway 读取规范 phase/version/allowed_actions，动态注入 Core+SOP+phase contract 并过滤预注册 Gateway Tool；tool call 前再次校验版本和权限。禁用默认 general-purpose subagent、filesystem、shell、skills discovery、memory store 和 generic MCP。",
+      "updated_at": "2026-08-10T07:47:51Z",
+      "artifact": "impl",
+      "domain": "agents"
+    },
+    "I-003": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "每次激活是一个有明确步骤、Token、Tool 与墙钟预算的 LangGraph/Deep Agent run；PostgreSQL AgentDispatch、AgentActivation、WakeupEvent 与单写租约决定何时启动。激活输出只有 CONTINUE 不得跨 run、YIELDED、TERMINAL 或 SUPERSEDED；外部事件由数据库 worker 至少一次唤醒同一 subagent_thread_id。",
+      "updated_at": "2026-08-10T07:47:51Z",
+      "artifact": "impl",
+      "domain": "concurrency"
+    },
+    "I-004": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "模型只提交语义 payload；Tool wrapper 从当前 AgentActivation 注入 case_id、activation_id、expected_state_version、phase、actor、deadline 和 tool_call_id，Gateway 再计算稳定业务幂等键。响应统一返回新 state_version、canonical_phase、allowed_actions、typed result 与 activation_directive。",
+      "updated_at": "2026-08-10T07:47:51Z",
+      "artifact": "impl",
+      "domain": "tools"
+    },
+    "I-005": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "首版基线精确锁定 deepagents 0.7.5、langgraph 1.2.9、langgraph-checkpoint-postgres 3.1.2 与 Python 3.13，并以 uv.lock 为最终解析事实；AsyncSubAgent/Agent Protocol 只存在于 adapters.deepagents 内，升级必须通过 Supervisor Tool 面、动态 Tool 可达性、Checkpoint 恢复和重复唤醒回归。",
+      "updated_at": "2026-08-10T07:47:52Z",
+      "artifact": "impl",
+      "domain": "dependencies"
+    },
+    "I-006": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "gateway.read_raw_evidence_fragment 的 checkpointed ToolMessage 只返回临时 fragment_handle、摘要、字段 digest、预算和 redaction 元数据；解密正文存于进程内有界临时缓存并通过 LangGraph UntrackedValue/模型请求覆盖在下一次 model call 临时注入，永不 checkpoint。handle 在激活结束或超时销毁；崩溃后新激活重新授权读取。",
+      "updated_at": "2026-08-10T07:58:30Z",
+      "artifact": "impl",
+      "domain": "security"
+    },
+    "I-007": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "只在 Activation 边界持久化：Agent Protocol 注册的 AlertTracing graph 是带 AsyncPostgresSaver 的薄 activation wrapper；其单个 activate node 内调用不带 checkpointer 的 Deep Agent model/tool loop。完成或让出后 wrapper 只 checkpoint 控制引用与净化 working summary。激活中崩溃则整次重跑，Gateway 以 state_version 与幂等键吸收重复。",
+      "updated_at": "2026-08-10T07:59:47Z",
+      "artifact": "impl",
+      "domain": "persistence"
+    }
+  },
+  "open_questions": [],
+  "assumptions": [],
+  "evidence_register": [],
+  "artifact_gates": {
+    "spec": {
+      "artifact": "spec",
+      "status": "converged",
+      "revision": 3,
+      "timestamp": "2026-08-10T07:39:30Z",
+      "summary": "SPEC v0.3 已按用户授权自动收敛：加入 Main Agent 异步委派、可恢复 Agent-owned loop、状态约束和自治策略验收。",
+      "path": "specs/SPEC.md",
+      "version": "0.3",
+      "sha256": "e99bb3c4d09c52c271762130f169459b6127e32082cd21b23d3642b043fdd88a",
+      "map_format": "mermaid-mindmap",
+      "document_status": "approved-for-design"
+    },
+    "design": {
+      "artifact": "design",
+      "status": "converged",
+      "revision": 4,
+      "timestamp": "2026-08-10T08:10:43Z",
+      "summary": "DESIGN v0.3 收敛图与正文完成机械一致性修正，架构与决策未改变，重新校验通过。",
+      "path": "specs/DESIGN.md",
+      "version": "0.3",
+      "sha256": "76f93e9dbd6f59934a8420cdd9f854d9c8dcc9e991a06829ed355c019ddfc4b7",
+      "map_format": "mermaid-mindmap",
+      "document_status": "approved-for-implementation"
+    },
+    "impl": {
+      "artifact": "impl",
+      "status": "converged",
+      "revision": 6,
+      "timestamp": "2026-08-10T08:12:44Z",
+      "summary": "IMPL v0.3 最终对账：人工审核以 activation wrapper 边界 Interrupt 承载，内部 Deep Agent loop 仍不逐步 Checkpoint；重新校验通过。",
+      "path": "specs/IMPL.md",
+      "version": "0.3",
+      "sha256": "a6481240adca99fe3875f43461fa1774516c234a65df5f665a6ec5aceafb4165",
+      "map_format": "mermaid-mindmap",
+      "document_status": "approved-for-tasking"
+    },
+    "tasks": {
+      "artifact": "tasks",
+      "status": "converged",
+      "revision": 6,
+      "timestamp": "2026-08-10T08:12:44Z",
+      "summary": "TASKS v0.2 最终对账：候选审核切片加入边界 Interrupt 与审批 Wakeup 恢复；重新校验通过。",
+      "path": "specs/TASKS.md",
+      "version": "0.2",
+      "sha256": "25a06a145cc724d7cf7b85d8391ec4e1886fbbb67316af7b9a2c56a41083c269",
+      "map_format": "mermaid-mindmap",
+      "document_status": "approved-for-build"
+    }
+  },
+  "last_checkpoint": null
+}

@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "commit_id": {
+      "format": "uuid",
+      "title": "Commit Id",
+      "type": "string"
+    },
+    "commit_seq": {
+      "minimum": 0,
+      "title": "Commit Seq",
+      "type": "integer"
+    },
+    "contract_version": {
+      "const": "evidence-subgraph-result.v1",
+      "default": "evidence-subgraph-result.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "entities": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "type": "object"
+      },
+      "maxItems": 100000,
+      "title": "Entities",
+      "type": "array"
+    },
+    "facts": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "type": "object"
+      },
+      "maxItems": 1000000,
+      "title": "Facts",
+      "type": "array"
+    },
+    "graph_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Graph Digest",
+      "type": "string"
+    },
+    "relations": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "type": "object"
+      },
+      "maxItems": 1000000,
+      "title": "Relations",
+      "type": "array"
+    },
+    "source": {
+      "enum": [
+        "neo4j_projection",
+        "postgres_canonical"
+      ],
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "case_id",
+    "commit_id",
+    "commit_seq",
+    "entities",
+    "facts",
+    "relations",
+    "graph_digest",
+    "source"
+  ],
+  "title": "EvidenceSubgraphResult",
+  "type": "object"
+}

@@ -1,0 +1,42 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "actor_id": {
+      "minLength": 1,
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "raw-read-principal.v1",
+      "default": "raw-read-principal.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "deployment_id": {
+      "format": "uuid",
+      "title": "Deployment Id",
+      "type": "string"
+    },
+    "roles": {
+      "items": {
+        "enum": [
+          "RAW_EVIDENCE_READER",
+          "ASSET_APPROVER",
+          "RETENTION_ADMIN"
+        ],
+        "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Roles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "actor_id",
+    "deployment_id",
+    "roles"
+  ],
+  "title": "RawReadPrincipal",
+  "type": "object"
+}

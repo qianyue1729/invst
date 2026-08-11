@@ -1,0 +1,207 @@
+{
+  "$defs": {
+    "ActivationDirective": {
+      "enum": [
+        "CONTINUE",
+        "YIELD",
+        "TERMINAL",
+        "SUPERSEDED"
+      ],
+      "title": "ActivationDirective",
+      "type": "string"
+    },
+    "AllowedAction": {
+      "enum": [
+        "READ_CASE_SNAPSHOT",
+        "READ_EVIDENCE_SUBGRAPH",
+        "READ_RAW_FRAGMENT",
+        "READ_CAPABILITY_SCHEMA",
+        "COMPARE_CAPABILITY_SCHEMA",
+        "READ_ASSET_SEMANTICS",
+        "SUBMIT_ADAPTATION_CANDIDATE",
+        "SUBMIT_INVESTIGATION_INTENTS",
+        "REQUEST_CONCLUSION",
+        "SUBMIT_EVIDENCE_REVIEW",
+        "SUBMIT_CONCLUSION_CANDIDATE"
+      ],
+      "title": "AllowedAction",
+      "type": "string"
+    },
+    "CanonicalGatewayState": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actions": {
+          "items": {
+            "$ref": "#/$defs/AllowedAction"
+          },
+          "maxItems": 32,
+          "title": "Allowed Actions",
+          "type": "array"
+        },
+        "case_id": {
+          "format": "uuid",
+          "title": "Case Id",
+          "type": "string"
+        },
+        "commit_id": {
+          "format": "uuid",
+          "title": "Commit Id",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/SopPhase"
+        },
+        "state_version": {
+          "minimum": 0,
+          "title": "State Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "case_id",
+        "state_version",
+        "phase",
+        "commit_id",
+        "allowed_actions"
+      ],
+      "title": "CanonicalGatewayState",
+      "type": "object"
+    },
+    "ErrorScope": {
+      "enum": [
+        "ATTEMPT_LOCAL",
+        "ACTION_LOCAL",
+        "CAPABILITY_SCOPED",
+        "CASE_SCOPED",
+        "SYSTEM_CONSISTENCY"
+      ],
+      "title": "ErrorScope",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    },
+    "ToolError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "message": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Refs",
+          "type": "array"
+        },
+        "retryable": {
+          "title": "Retryable",
+          "type": "boolean"
+        },
+        "scope": {
+          "$ref": "#/$defs/ErrorScope"
+        }
+      },
+      "required": [
+        "scope",
+        "code",
+        "message",
+        "retryable"
+      ],
+      "title": "ToolError",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "activation_directive": {
+      "$ref": "#/$defs/ActivationDirective"
+    },
+    "canonical": {
+      "$ref": "#/$defs/CanonicalGatewayState"
+    },
+    "contract_version": {
+      "const": "gateway-response.v1",
+      "default": "gateway-response.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "effect_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Effect Refs",
+      "type": "array"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "result": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Result",
+      "type": "object"
+    },
+    "yield_reason": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Yield Reason"
+    }
+  },
+  "required": [
+    "canonical",
+    "activation_directive"
+  ],
+  "title": "GatewayResponse",
+  "type": "object"
+}

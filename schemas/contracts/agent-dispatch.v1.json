@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "DispatchStatus": {
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "WAITING",
+        "TERMINAL",
+        "FAILED"
+      ],
+      "title": "DispatchStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "agent-dispatch.v1",
+      "default": "agent-dispatch.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "deployment_id": {
+      "format": "uuid",
+      "title": "Deployment Id",
+      "type": "string"
+    },
+    "dispatch_id": {
+      "format": "uuid",
+      "title": "Dispatch Id",
+      "type": "string"
+    },
+    "last_wakeup_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Wakeup At"
+    },
+    "main_thread_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Main Thread Id",
+      "type": "string"
+    },
+    "runtime_status": {
+      "$ref": "#/$defs/DispatchStatus"
+    },
+    "start_effect_key": {
+      "minLength": 1,
+      "title": "Start Effect Key",
+      "type": "string"
+    },
+    "subagent_graph_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Subagent Graph Id",
+      "type": "string"
+    },
+    "subagent_thread_id": {
+      "format": "uuid",
+      "title": "Subagent Thread Id",
+      "type": "string"
+    },
+    "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+    },
+    "terminal_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Terminal At"
+    }
+  },
+  "required": [
+    "dispatch_id",
+    "deployment_id",
+    "case_id",
+    "task_id",
+    "main_thread_id",
+    "subagent_thread_id",
+    "subagent_graph_id",
+    "start_effect_key",
+    "runtime_status",
+    "created_at"
+  ],
+  "title": "AgentDispatch",
+  "type": "object"
+}

@@ -1,0 +1,250 @@
+{
+  "$defs": {
+    "AssetMode": {
+      "enum": [
+        "APPROVED",
+        "CANDIDATE"
+      ],
+      "title": "AssetMode",
+      "type": "string"
+    },
+    "CollectionScope": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "title": "End",
+          "type": "string"
+        },
+        "entities": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Entities",
+          "type": "array"
+        },
+        "fields": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Fields",
+          "type": "array"
+        },
+        "max_results": {
+          "minimum": 0,
+          "title": "Max Results",
+          "type": "integer"
+        },
+        "start": {
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entities",
+        "start",
+        "end",
+        "fields",
+        "max_results"
+      ],
+      "title": "CollectionScope",
+      "type": "object"
+    },
+    "CompilerAssetRef": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssetMode"
+        },
+        "version_or_digest": {
+          "minLength": 1,
+          "title": "Version Or Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "version_or_digest"
+      ],
+      "title": "CompilerAssetRef",
+      "type": "object"
+    },
+    "EstimatedUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "calls": {
+          "minimum": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "cost_units": {
+          "minimum": 0,
+          "title": "Cost Units",
+          "type": "integer"
+        },
+        "rows": {
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "rows",
+        "bytes",
+        "cost_units"
+      ],
+      "title": "EstimatedUsage",
+      "type": "object"
+    },
+    "ExpectedResultContract": {
+      "additionalProperties": false,
+      "properties": {
+        "record_paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Record Paths",
+          "type": "array"
+        },
+        "schema_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Schema Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_paths",
+        "schema_ref"
+      ],
+      "title": "ExpectedResultContract",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "QueryPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "asset_ref": {
+          "$ref": "#/$defs/CompilerAssetRef"
+        },
+        "capability_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Capability Ref",
+          "type": "string"
+        },
+        "collection_scope": {
+          "$ref": "#/$defs/CollectionScope"
+        },
+        "estimated_usage": {
+          "$ref": "#/$defs/EstimatedUsage"
+        },
+        "expected_result_contract": {
+          "$ref": "#/$defs/ExpectedResultContract"
+        },
+        "intent_ref": {
+          "format": "uuid",
+          "title": "Intent Ref",
+          "type": "string"
+        },
+        "plan_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Plan Digest",
+          "type": "string"
+        },
+        "plan_id": {
+          "format": "uuid",
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "read_only_proof": {
+          "$ref": "#/$defs/ReadOnlyProof"
+        },
+        "schema_fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Schema Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id",
+        "intent_ref",
+        "asset_ref",
+        "capability_ref",
+        "schema_fingerprint",
+        "read_only_proof",
+        "arguments",
+        "collection_scope",
+        "expected_result_contract",
+        "estimated_usage",
+        "plan_digest"
+      ],
+      "title": "QueryPlan",
+      "type": "object"
+    },
+    "ReadOnlyProof": {
+      "additionalProperties": false,
+      "properties": {
+        "declaration_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Declaration Ref",
+          "type": "string"
+        },
+        "verdict": {
+          "const": "VERIFIED",
+          "default": "VERIFIED",
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "declaration_ref"
+      ],
+      "title": "ReadOnlyProof",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "compiled-query-plan.v1",
+      "default": "compiled-query-plan.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "kind": {
+      "const": "COMPILED",
+      "default": "COMPILED",
+      "title": "Kind",
+      "type": "string"
+    },
+    "query_plan": {
+      "$ref": "#/$defs/QueryPlan"
+    }
+  },
+  "required": [
+    "query_plan"
+  ],
+  "title": "CompiledQueryPlan",
+  "type": "object"
+}

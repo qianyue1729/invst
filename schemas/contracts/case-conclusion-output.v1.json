@@ -1,0 +1,328 @@
+{
+  "$defs": {
+    "BlockReason": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Refs",
+          "type": "array"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "BlockReason",
+      "type": "object"
+    },
+    "Confidence": {
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "EntryPathCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_link_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Alert Link Refs",
+          "type": "array"
+        },
+        "entry_entity_ref": {
+          "format": "uuid",
+          "title": "Entry Entity Ref",
+          "type": "string"
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Limitations",
+          "type": "array"
+        },
+        "observed_fact_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Observed Fact Refs",
+          "type": "array"
+        },
+        "ordered_entity_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Ordered Entity Refs",
+          "type": "array"
+        },
+        "ordered_relation_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Ordered Relation Refs",
+          "type": "array"
+        },
+        "path_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Path Ref",
+          "type": "string"
+        },
+        "ranking_factors": {
+          "$ref": "#/$defs/RankingFactors"
+        },
+        "receipt_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Receipt Refs",
+          "type": "array"
+        },
+        "target_entity_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Target Entity Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path_ref",
+        "ordered_entity_refs",
+        "ordered_relation_refs",
+        "observed_fact_refs",
+        "receipt_refs",
+        "alert_link_refs",
+        "entry_entity_ref",
+        "target_entity_refs",
+        "ranking_factors"
+      ],
+      "title": "EntryPathCandidate",
+      "type": "object"
+    },
+    "ErrorScope": {
+      "enum": [
+        "ATTEMPT_LOCAL",
+        "ACTION_LOCAL",
+        "CAPABILITY_SCOPED",
+        "CASE_SCOPED",
+        "SYSTEM_CONSISTENCY"
+      ],
+      "title": "ErrorScope",
+      "type": "string"
+    },
+    "ExcludedBranch": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_ref": {
+          "format": "uuid",
+          "title": "Branch Ref",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "supporting_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Supporting Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch_ref",
+        "reason"
+      ],
+      "title": "ExcludedBranch",
+      "type": "object"
+    },
+    "InvestigationResult": {
+      "enum": [
+        "SUCCEEDED",
+        "INCONCLUSIVE",
+        "BLOCKED"
+      ],
+      "title": "InvestigationResult",
+      "type": "string"
+    },
+    "RankingFactors": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_relevance": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence_completeness": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "explanatory_power": {
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "evidence_completeness",
+        "alert_relevance",
+        "explanatory_power"
+      ],
+      "title": "RankingFactors",
+      "type": "object"
+    },
+    "RemainingGap": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "gap_ref": {
+          "format": "uuid",
+          "title": "Gap Ref",
+          "type": "string"
+        },
+        "verifiable": {
+          "title": "Verifiable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gap_ref",
+        "description",
+        "verifiable"
+      ],
+      "title": "RemainingGap",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "block_reason": {
+      "$ref": "#/$defs/BlockReason"
+    },
+    "contract_version": {
+      "const": "case-conclusion-output.v1",
+      "default": "case-conclusion-output.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "entry_path_candidates": {
+      "items": {
+        "$ref": "#/$defs/EntryPathCandidate"
+      },
+      "maxItems": 100,
+      "title": "Entry Path Candidates",
+      "type": "array"
+    },
+    "excluded_branches": {
+      "items": {
+        "$ref": "#/$defs/ExcludedBranch"
+      },
+      "maxItems": 1000,
+      "title": "Excluded Branches",
+      "type": "array"
+    },
+    "human_readable_summary": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Human Readable Summary",
+      "type": "string"
+    },
+    "recommended_primary_path_ref": {
+      "anyOf": [
+        {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Recommended Primary Path Ref"
+    },
+    "recommended_terminal": {
+      "$ref": "#/$defs/InvestigationResult"
+    },
+    "remaining_gaps": {
+      "items": {
+        "$ref": "#/$defs/RemainingGap"
+      },
+      "maxItems": 1000,
+      "title": "Remaining Gaps",
+      "type": "array"
+    },
+    "strategy_version_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Strategy Version Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "recommended_terminal",
+    "strategy_version_ref",
+    "block_reason",
+    "human_readable_summary"
+  ],
+  "title": "CaseConclusionOutput",
+  "type": "object"
+}

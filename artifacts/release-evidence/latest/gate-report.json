@@ -1,0 +1,65 @@
+{
+  "automated_gates": [
+    {
+      "duration_ms": 6168,
+      "name": "tests",
+      "status": "PASS",
+      "summary": "130 passed, 10 skipped in 4.13s"
+    },
+    {
+      "duration_ms": 94,
+      "name": "ruff",
+      "status": "PASS",
+      "summary": "All checks passed!"
+    },
+    {
+      "duration_ms": 4126,
+      "name": "types",
+      "status": "PASS",
+      "summary": "0 errors, 0 warnings, 0 notes"
+    },
+    {
+      "duration_ms": 447,
+      "name": "schemas",
+      "status": "PASS",
+      "summary": "no output"
+    },
+    {
+      "duration_ms": 117,
+      "name": "no-close-capability",
+      "status": "PASS",
+      "summary": "no output"
+    }
+  ],
+  "automated_status": "PASS",
+  "contract_version": "release-gate-report.v1",
+  "human_gates": [
+    {
+      "name": "provider-backed model quality thresholds",
+      "status": "PENDING"
+    },
+    {
+      "name": "production case/query/token/cost budgets",
+      "status": "PENDING"
+    },
+    {
+      "name": "real read-only data-source connection and rate mapping",
+      "status": "PENDING"
+    },
+    {
+      "name": "production KMS, object-store IAM, and retention policy",
+      "status": "PENDING"
+    },
+    {
+      "name": "candidate asset version and reviewer/raw-reader role assignments",
+      "status": "PENDING"
+    },
+    {
+      "name": "AUTO_ESCALATION_ENABLED plus the exact approved asset allowlist",
+      "status": "PENDING"
+    }
+  ],
+  "human_status": "PENDING",
+  "release_eligible": false,
+  "report_digest": "e30491ae1be143cf4bb75fd67c2b4de62d0e1513fbee992673415631975a56e5"
+}

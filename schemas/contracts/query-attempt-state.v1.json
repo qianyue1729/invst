@@ -1,0 +1,89 @@
+{
+  "$defs": {
+    "QueryAttemptState": {
+      "enum": [
+        "CREATED",
+        "CALLING",
+        "RECEIPT_STORED",
+        "SUCCEEDED",
+        "FAILED",
+        "UNKNOWN",
+        "DUPLICATE_SUCCESS"
+      ],
+      "title": "QueryAttemptState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "action_id": {
+      "format": "uuid",
+      "title": "Action Id",
+      "type": "string"
+    },
+    "actual_bytes": {
+      "minimum": 0,
+      "title": "Actual Bytes",
+      "type": "integer"
+    },
+    "actual_calls": {
+      "minimum": 0,
+      "title": "Actual Calls",
+      "type": "integer"
+    },
+    "actual_cost_units": {
+      "minimum": 0,
+      "title": "Actual Cost Units",
+      "type": "integer"
+    },
+    "actual_rows": {
+      "minimum": 0,
+      "title": "Actual Rows",
+      "type": "integer"
+    },
+    "attempt_id": {
+      "format": "uuid",
+      "title": "Attempt Id",
+      "type": "string"
+    },
+    "attempt_no": {
+      "exclusiveMinimum": 0,
+      "title": "Attempt No",
+      "type": "integer"
+    },
+    "contract_version": {
+      "const": "query-attempt-state.v1",
+      "default": "query-attempt-state.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "receipt_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Receipt Id"
+    },
+    "state": {
+      "$ref": "#/$defs/QueryAttemptState"
+    }
+  },
+  "required": [
+    "attempt_id",
+    "action_id",
+    "attempt_no",
+    "state",
+    "actual_calls",
+    "actual_rows",
+    "actual_bytes",
+    "actual_cost_units"
+  ],
+  "title": "QueryAttemptStateSnapshot",
+  "type": "object"
+}

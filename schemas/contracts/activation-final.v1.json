@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "ActivationDisposition": {
+      "enum": [
+        "YIELDED",
+        "TERMINAL",
+        "SUPERSEDED",
+        "ACTIVATION_BUDGET"
+      ],
+      "title": "ActivationDisposition",
+      "type": "string"
+    },
+    "AgentWorkingSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Canonical Refs",
+          "type": "array"
+        },
+        "objective": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Objective",
+          "type": "string"
+        },
+        "pending_semantic_action": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pending Semantic Action"
+        },
+        "selected_frontier_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Selected Frontier Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "objective"
+      ],
+      "title": "AgentWorkingSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "activation_id": {
+      "format": "uuid",
+      "title": "Activation Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "activation-final.v1",
+      "default": "activation-final.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "disposition": {
+      "$ref": "#/$defs/ActivationDisposition"
+    },
+    "observed_state_version": {
+      "minimum": 0,
+      "title": "Observed State Version",
+      "type": "integer"
+    },
+    "reason_code": {
+      "minLength": 1,
+      "title": "Reason Code",
+      "type": "string"
+    },
+    "working_summary": {
+      "$ref": "#/$defs/AgentWorkingSummary"
+    }
+  },
+  "required": [
+    "activation_id",
+    "observed_state_version",
+    "disposition",
+    "reason_code",
+    "working_summary"
+  ],
+  "title": "ActivationFinal",
+  "type": "object"
+}

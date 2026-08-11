@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "AssetMode": {
+      "enum": [
+        "APPROVED",
+        "CANDIDATE"
+      ],
+      "title": "AssetMode",
+      "type": "string"
+    },
+    "ExternalActionStatus": {
+      "enum": [
+        "NOT_REQUIRED",
+        "PENDING",
+        "ESCALATED",
+        "REJECTED",
+        "UNKNOWN",
+        "FAILED"
+      ],
+      "title": "ExternalActionStatus",
+      "type": "string"
+    },
+    "InvestigationResult": {
+      "enum": [
+        "SUCCEEDED",
+        "INCONCLUSIVE",
+        "BLOCKED"
+      ],
+      "title": "InvestigationResult",
+      "type": "string"
+    },
+    "LifecycleStatus": {
+      "enum": [
+        "CREATED",
+        "RUNNING",
+        "WAITING_EXTERNAL",
+        "WAITING_HUMAN",
+        "TERMINAL"
+      ],
+      "title": "LifecycleStatus",
+      "type": "string"
+    },
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "asset_mode": {
+      "$ref": "#/$defs/AssetMode"
+    },
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "case-state.v1",
+      "default": "case-state.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "current_commit_id": {
+      "format": "uuid",
+      "title": "Current Commit Id",
+      "type": "string"
+    },
+    "current_commit_seq": {
+      "minimum": 0,
+      "title": "Current Commit Seq",
+      "type": "integer"
+    },
+    "deployment_id": {
+      "format": "uuid",
+      "title": "Deployment Id",
+      "type": "string"
+    },
+    "external_action_status": {
+      "$ref": "#/$defs/ExternalActionStatus"
+    },
+    "investigation_result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InvestigationResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "lifecycle_status": {
+      "$ref": "#/$defs/LifecycleStatus"
+    },
+    "sop_phase": {
+      "$ref": "#/$defs/SopPhase"
+    },
+    "state_version": {
+      "minimum": 0,
+      "title": "State Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "case_id",
+    "deployment_id",
+    "asset_mode",
+    "lifecycle_status",
+    "sop_phase",
+    "state_version",
+    "external_action_status",
+    "current_commit_id",
+    "current_commit_seq"
+  ],
+  "title": "CaseState",
+  "type": "object"
+}

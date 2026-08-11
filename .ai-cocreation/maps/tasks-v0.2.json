@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "artifact": "tasks",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.2",
+  "branches": [
+    {
+      "label": "基础契约",
+      "status": "confirmed",
+      "children": [
+        {"label": "锁定依赖、Agent/Gateway Schema、迁移与测试夹具", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Agent-owned 纵切",
+      "status": "confirmed",
+      "children": [
+        {"label": "Main 委派、Dispatch、Activation、Gateway 与报告", "status": "confirmed", "children": []},
+        {"label": "单写租约、Wakeup、边界 Checkpoint 和幂等恢复", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Deep Agent phase loop",
+      "status": "confirmed",
+      "children": [
+        {"label": "Core/SOP/phase Prompt 与动态 Tool 投影", "status": "confirmed", "children": []},
+        {"label": "原始片段临时注入和工作摘要隔离", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "预算与异步执行",
+      "status": "confirmed",
+      "children": [
+        {"label": "Intent 收敛、预算预留、查询租约、屏障 Wakeup", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "未知平台接入",
+      "status": "confirmed",
+      "children": [
+        {"label": "候选资产、正式调查和双决定人工审核", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "持久化与投影",
+      "status": "confirmed",
+      "children": [
+        {"label": "规范树图、Outbox、Neo4j fallback 与恢复", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "安全与生命周期",
+      "status": "confirmed",
+      "children": [
+        {"label": "KMS、原始读取审计、留存、Hold 和删除墓碑", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "收敛验证",
+      "status": "confirmed",
+      "children": [
+        {"label": "AC-01..15、G-01..12、自治策略和框架升级回归", "status": "confirmed", "children": []}
+      ]
+    }
+  ]
+}

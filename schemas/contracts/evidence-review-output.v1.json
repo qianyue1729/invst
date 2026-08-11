@@ -1,0 +1,479 @@
+{
+  "$defs": {
+    "AssetMode": {
+      "enum": [
+        "APPROVED",
+        "CANDIDATE"
+      ],
+      "title": "AssetMode",
+      "type": "string"
+    },
+    "BoundAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/RawBinding"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Bindings",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "bindings"
+      ],
+      "title": "BoundAttribute",
+      "type": "object"
+    },
+    "BoundEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/RawBinding"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Bindings",
+          "type": "array"
+        },
+        "canonical_value": {
+          "minLength": 1,
+          "title": "Canonical Value",
+          "type": "string"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/EntityType"
+        },
+        "role": {
+          "$ref": "#/$defs/EntityRole"
+        }
+      },
+      "required": [
+        "role",
+        "entity_type",
+        "canonical_value",
+        "bindings"
+      ],
+      "title": "BoundEntity",
+      "type": "object"
+    },
+    "CandidateAssetSource": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Asset Ref",
+          "type": "string"
+        },
+        "digest_or_version": {
+          "minLength": 1,
+          "title": "Digest Or Version",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/AssetMode"
+        }
+      },
+      "required": [
+        "mode",
+        "asset_ref",
+        "digest_or_version"
+      ],
+      "title": "CandidateAssetSource",
+      "type": "object"
+    },
+    "Confidence": {
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "EntityRole": {
+      "enum": [
+        "SUBJECT",
+        "OBJECT",
+        "SOURCE",
+        "DESTINATION",
+        "ACTOR",
+        "ASSET"
+      ],
+      "title": "EntityRole",
+      "type": "string"
+    },
+    "EntityType": {
+      "enum": [
+        "HOST",
+        "ACCOUNT",
+        "IP",
+        "DOMAIN",
+        "URL",
+        "FILE",
+        "PROCESS",
+        "CLOUD_RESOURCE"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "ExternalClaimCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/RawBinding"
+        },
+        "claim_type": {
+          "enum": [
+            "PLATFORM_VERDICT",
+            "RISK_SCORE",
+            "ALERT_CLASSIFICATION"
+          ],
+          "title": "Claim Type",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "claim_type",
+        "value",
+        "binding"
+      ],
+      "title": "ExternalClaimCandidate",
+      "type": "object"
+    },
+    "FactType": {
+      "enum": [
+        "PROCESS_EVENT",
+        "AUTH_EVENT",
+        "FILE_EVENT",
+        "NETWORK_EVENT",
+        "DNS_EVENT",
+        "EMAIL_EVENT",
+        "CLOUD_AUDIT_EVENT",
+        "OTHER_OBSERVED_EVENT"
+      ],
+      "title": "FactType",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "ObservationCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "items": {
+            "$ref": "#/$defs/BoundAttribute"
+          },
+          "maxItems": 100,
+          "title": "Attributes",
+          "type": "array"
+        },
+        "candidate_asset_source": {
+          "$ref": "#/$defs/CandidateAssetSource"
+        },
+        "candidate_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Candidate Ref",
+          "type": "string"
+        },
+        "entities": {
+          "items": {
+            "$ref": "#/$defs/BoundEntity"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Entities",
+          "type": "array"
+        },
+        "event_time": {
+          "title": "Event Time",
+          "type": "string"
+        },
+        "event_time_binding": {
+          "$ref": "#/$defs/RawBinding"
+        },
+        "fact_type": {
+          "$ref": "#/$defs/FactType"
+        },
+        "normalization_note": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Normalization Note",
+          "type": "string"
+        },
+        "observed_relations": {
+          "items": {
+            "$ref": "#/$defs/ObservedRelation"
+          },
+          "maxItems": 100,
+          "title": "Observed Relations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "candidate_ref",
+        "fact_type",
+        "event_time",
+        "event_time_binding",
+        "entities",
+        "candidate_asset_source",
+        "normalization_note"
+      ],
+      "title": "ObservationCandidate",
+      "type": "object"
+    },
+    "ObservedRelation": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/RawBinding"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Bindings",
+          "type": "array"
+        },
+        "from_entity_index": {
+          "minimum": 0,
+          "title": "From Entity Index",
+          "type": "integer"
+        },
+        "relation_basis": {
+          "const": "DIRECT_RECORD",
+          "default": "DIRECT_RECORD",
+          "title": "Relation Basis",
+          "type": "string"
+        },
+        "relation_type": {
+          "$ref": "#/$defs/ObservedRelationType"
+        },
+        "to_entity_index": {
+          "minimum": 0,
+          "title": "To Entity Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "relation_type",
+        "from_entity_index",
+        "to_entity_index",
+        "bindings"
+      ],
+      "title": "ObservedRelation",
+      "type": "object"
+    },
+    "ObservedRelationType": {
+      "enum": [
+        "OBSERVED_ON",
+        "AUTHENTICATED_AS",
+        "CREATED",
+        "WROTE",
+        "EXECUTED_ON",
+        "RESOLVED_TO",
+        "COMMUNICATED_WITH",
+        "SENT_TO",
+        "RECEIVED_FROM"
+      ],
+      "title": "ObservedRelationType",
+      "type": "string"
+    },
+    "RawBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "field_path": {
+          "minLength": 1,
+          "title": "Field Path",
+          "type": "string"
+        },
+        "raw_value_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Raw Value Digest",
+          "type": "string"
+        },
+        "receipt_id": {
+          "format": "uuid",
+          "title": "Receipt Id",
+          "type": "string"
+        },
+        "record_selector": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Record Selector",
+          "type": "string"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "record_selector",
+        "field_path",
+        "raw_value_digest"
+      ],
+      "title": "RawBinding",
+      "type": "object"
+    },
+    "ReviewCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "reviewed_record_selectors": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Reviewed Record Selectors",
+          "type": "array"
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/SkippedRecord"
+          },
+          "maxItems": 1000,
+          "title": "Skipped",
+          "type": "array"
+        }
+      },
+      "title": "ReviewCoverage",
+      "type": "object"
+    },
+    "SemanticInference": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "inference_type": {
+          "enum": [
+            "BEHAVIOR_INTERPRETATION",
+            "POSSIBLE_CAUSAL_LINK",
+            "ENTITY_ALIAS",
+            "OTHER"
+          ],
+          "title": "Inference Type",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "suggested_gap": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Suggested Gap",
+          "type": "string"
+        },
+        "supporting_raw_bindings": {
+          "items": {
+            "$ref": "#/$defs/RawBinding"
+          },
+          "maxItems": 100,
+          "title": "Supporting Raw Bindings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "inference_type",
+        "statement",
+        "suggested_gap",
+        "confidence"
+      ],
+      "title": "SemanticInference",
+      "type": "object"
+    },
+    "SkippedRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "selector": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Selector",
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector",
+        "reason"
+      ],
+      "title": "SkippedRecord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "evidence-review-output.v1",
+      "default": "evidence-review-output.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "coverage": {
+      "$ref": "#/$defs/ReviewCoverage"
+    },
+    "external_claim_candidates": {
+      "items": {
+        "$ref": "#/$defs/ExternalClaimCandidate"
+      },
+      "maxItems": 1000,
+      "title": "External Claim Candidates",
+      "type": "array"
+    },
+    "observation_candidates": {
+      "items": {
+        "$ref": "#/$defs/ObservationCandidate"
+      },
+      "maxItems": 1000,
+      "title": "Observation Candidates",
+      "type": "array"
+    },
+    "receipt_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Receipt Refs",
+      "type": "array"
+    },
+    "semantic_inferences": {
+      "items": {
+        "$ref": "#/$defs/SemanticInference"
+      },
+      "maxItems": 1000,
+      "title": "Semantic Inferences",
+      "type": "array"
+    }
+  },
+  "required": [
+    "receipt_refs",
+    "coverage"
+  ],
+  "title": "EvidenceReviewOutput",
+  "type": "object"
+}

@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "artifact": "impl",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.3",
+  "branches": [
+    {
+      "label": "运行时骨架",
+      "status": "confirmed",
+      "children": [
+        {"label": "Supervisor Facade 异步启动独立 SubAgent thread", "status": "confirmed", "children": []},
+        {"label": "同一 Deep Agent 以有界 Activation 持有 SOP loop", "status": "confirmed", "children": []},
+        {"label": "Wakeup 事件恢复，Checkpoint 只存控制引用与摘要", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Prompt Pack",
+      "status": "confirmed",
+      "children": [
+        {"label": "Core、SOP、phase contract、Runtime Envelope 四层组合", "status": "confirmed", "children": []},
+        {"label": "phase 随规范状态动态加载并允许激活内连续决策", "status": "confirmed", "children": []},
+        {"label": "原始数据以可逆 JSON 不可信数据块注入", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Skill Pack",
+      "status": "confirmed",
+      "children": [
+        {"label": "四个语义 Skill 是同一 SubAgent 的 phase contracts", "status": "confirmed", "children": []},
+        {"label": "capability/planning/review/conclusion 各自最小权限", "status": "confirmed", "children": []},
+        {"label": "AutonomyPolicy 固定每案可选动作和激活预算", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Tool Pack",
+      "status": "confirmed",
+      "children": [
+        {"label": "Main Agent 只有 start/check/list/report", "status": "confirmed", "children": []},
+        {"label": "Gateway 按 phase 动态投影读与语义动作 Tool", "status": "confirmed", "children": []},
+        {"label": "Host 注入版本/幂等，后端 Plane 不注入模型", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "数据与事务",
+      "status": "confirmed",
+      "children": [
+        {"label": "Dispatch、Activation、Wakeup、SOPDecision 持久审计", "status": "confirmed", "children": []},
+        {"label": "QueryAction 预留预算与创建同事务", "status": "confirmed", "children": []},
+        {"label": "原始对象、Attempt 和 Receipt 不可变", "status": "confirmed", "children": []},
+        {"label": "树图版本和 Outbox 以 commit_id 原子提交", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "安全与可靠性",
+      "status": "confirmed",
+      "children": [
+        {"label": "只读外部调用、信封加密、受审计解密", "status": "confirmed", "children": []},
+        {"label": "Agent 单写租约、版本冲突与重复 Wakeup 去重", "status": "confirmed", "children": []},
+        {"label": "查询租约 Worker、至少一次尝试、首次有效成功规范化", "status": "confirmed", "children": []},
+        {"label": "SYSTEM_CONSISTENCY 错误回滚并停止案件", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "交付与验证",
+      "status": "confirmed",
+      "children": [
+        {"label": "先做单平台完整纵切再扩展候选接入", "status": "confirmed", "children": []},
+        {"label": "契约、故障注入、对抗提示和端到端验收", "status": "confirmed", "children": []},
+        {"label": "文档明确已接受的模型规范化风险", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "部署配置",
+      "status": "default",
+      "children": [
+        {"label": "精确模型、预算、重试、超时和留存值在环境配置锁定", "status": "default", "children": []}
+      ]
+    }
+  ]
+}

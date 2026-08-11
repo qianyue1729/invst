@@ -1,0 +1,458 @@
+{
+  "bomFormat": "CycloneDX-compatible-summary",
+  "components": [
+    {
+      "name": "annotated-types",
+      "version": "0.8.0"
+    },
+    {
+      "name": "anthropic",
+      "version": "0.121.0"
+    },
+    {
+      "name": "anyio",
+      "version": "4.14.2"
+    },
+    {
+      "name": "basedpyright",
+      "version": "1.39.9"
+    },
+    {
+      "name": "blockbuster",
+      "version": "1.5.26"
+    },
+    {
+      "name": "bracex",
+      "version": "3.0.1"
+    },
+    {
+      "name": "certifi",
+      "version": "2026.7.22"
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1"
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.4.9"
+    },
+    {
+      "name": "click",
+      "version": "8.4.2"
+    },
+    {
+      "name": "cloudpickle",
+      "version": "3.1.2"
+    },
+    {
+      "name": "colorama",
+      "version": "0.4.6"
+    },
+    {
+      "name": "coverage",
+      "version": "7.15.4"
+    },
+    {
+      "name": "croniter",
+      "version": "6.2.4"
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.0"
+    },
+    {
+      "name": "deepagents",
+      "version": "0.7.5"
+    },
+    {
+      "name": "distro",
+      "version": "1.9.0"
+    },
+    {
+      "name": "docstring-parser",
+      "version": "0.18.0"
+    },
+    {
+      "name": "filetype",
+      "version": "1.2.0"
+    },
+    {
+      "name": "forbiddenfruit",
+      "version": "0.1.4"
+    },
+    {
+      "name": "google-auth",
+      "version": "2.56.3"
+    },
+    {
+      "name": "google-genai",
+      "version": "2.17.0"
+    },
+    {
+      "name": "googleapis-common-protos",
+      "version": "1.75.1"
+    },
+    {
+      "name": "grpcio",
+      "version": "1.80.0"
+    },
+    {
+      "name": "grpcio-health-checking",
+      "version": "1.80.0"
+    },
+    {
+      "name": "grpcio-tools",
+      "version": "1.80.0"
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0"
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9"
+    },
+    {
+      "name": "httptools",
+      "version": "0.8.0"
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1"
+    },
+    {
+      "name": "idna",
+      "version": "3.18"
+    },
+    {
+      "name": "importlib-metadata",
+      "version": "8.7.1"
+    },
+    {
+      "name": "iniconfig",
+      "version": "2.3.0"
+    },
+    {
+      "name": "invst",
+      "version": "0.1.0"
+    },
+    {
+      "name": "jiter",
+      "version": "0.16.0"
+    },
+    {
+      "name": "jsonpatch",
+      "version": "1.33"
+    },
+    {
+      "name": "jsonpointer",
+      "version": "3.1.1"
+    },
+    {
+      "name": "jsonschema-rs",
+      "version": "0.44.1"
+    },
+    {
+      "name": "langchain",
+      "version": "1.3.14"
+    },
+    {
+      "name": "langchain-anthropic",
+      "version": "1.5.4"
+    },
+    {
+      "name": "langchain-core",
+      "version": "1.5.3"
+    },
+    {
+      "name": "langchain-google-genai",
+      "version": "4.3.3"
+    },
+    {
+      "name": "langchain-openai",
+      "version": "1.4.3"
+    },
+    {
+      "name": "langchain-protocol",
+      "version": "0.0.18"
+    },
+    {
+      "name": "langgraph",
+      "version": "1.2.9"
+    },
+    {
+      "name": "langgraph-api",
+      "version": "0.12.2"
+    },
+    {
+      "name": "langgraph-checkpoint",
+      "version": "4.2.0"
+    },
+    {
+      "name": "langgraph-checkpoint-postgres",
+      "version": "3.1.2"
+    },
+    {
+      "name": "langgraph-cli",
+      "version": "0.4.31"
+    },
+    {
+      "name": "langgraph-prebuilt",
+      "version": "1.1.0"
+    },
+    {
+      "name": "langgraph-runtime-inmem",
+      "version": "0.32.2"
+    },
+    {
+      "name": "langgraph-sdk",
+      "version": "0.4.2"
+    },
+    {
+      "name": "langsmith",
+      "version": "0.10.17"
+    },
+    {
+      "name": "nodejs-wheel-binaries",
+      "version": "24.16.0"
+    },
+    {
+      "name": "openai",
+      "version": "2.53.0"
+    },
+    {
+      "name": "opentelemetry-api",
+      "version": "1.37.0"
+    },
+    {
+      "name": "opentelemetry-exporter-otlp-proto-common",
+      "version": "1.37.0"
+    },
+    {
+      "name": "opentelemetry-exporter-otlp-proto-http",
+      "version": "1.37.0"
+    },
+    {
+      "name": "opentelemetry-exporter-prometheus",
+      "version": "0.58b0"
+    },
+    {
+      "name": "opentelemetry-proto",
+      "version": "1.37.0"
+    },
+    {
+      "name": "opentelemetry-sdk",
+      "version": "1.37.0"
+    },
+    {
+      "name": "opentelemetry-semantic-conventions",
+      "version": "0.58b0"
+    },
+    {
+      "name": "orjson",
+      "version": "3.11.9"
+    },
+    {
+      "name": "ormsgpack",
+      "version": "1.12.2"
+    },
+    {
+      "name": "packaging",
+      "version": "26.3"
+    },
+    {
+      "name": "pathspec",
+      "version": "1.1.1"
+    },
+    {
+      "name": "pluggy",
+      "version": "1.6.0"
+    },
+    {
+      "name": "prometheus-client",
+      "version": "0.26.0"
+    },
+    {
+      "name": "protobuf",
+      "version": "6.33.6"
+    },
+    {
+      "name": "psycopg",
+      "version": "3.3.4"
+    },
+    {
+      "name": "psycopg-binary",
+      "version": "3.3.4"
+    },
+    {
+      "name": "psycopg-pool",
+      "version": "3.3.1"
+    },
+    {
+      "name": "pyasn1",
+      "version": "0.6.4"
+    },
+    {
+      "name": "pyasn1-modules",
+      "version": "0.4.2"
+    },
+    {
+      "name": "pycparser",
+      "version": "3.0"
+    },
+    {
+      "name": "pydantic",
+      "version": "2.13.4"
+    },
+    {
+      "name": "pydantic-core",
+      "version": "2.46.4"
+    },
+    {
+      "name": "pydantic-settings",
+      "version": "2.15.0"
+    },
+    {
+      "name": "pygments",
+      "version": "2.20.0"
+    },
+    {
+      "name": "pyjwt",
+      "version": "2.13.0"
+    },
+    {
+      "name": "pytest",
+      "version": "9.1.1"
+    },
+    {
+      "name": "pytest-cov",
+      "version": "7.1.0"
+    },
+    {
+      "name": "pytest-env",
+      "version": "1.7.0"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "2.9.0.post0"
+    },
+    {
+      "name": "python-dotenv",
+      "version": "1.2.2"
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3"
+    },
+    {
+      "name": "regex",
+      "version": "2026.7.19"
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2"
+    },
+    {
+      "name": "requests-toolbelt",
+      "version": "1.0.0"
+    },
+    {
+      "name": "ruff",
+      "version": "0.14.14"
+    },
+    {
+      "name": "setuptools",
+      "version": "84.0.0"
+    },
+    {
+      "name": "six",
+      "version": "1.17.0"
+    },
+    {
+      "name": "sniffio",
+      "version": "1.3.1"
+    },
+    {
+      "name": "sse-starlette",
+      "version": "3.3.4"
+    },
+    {
+      "name": "starlette",
+      "version": "1.6.0"
+    },
+    {
+      "name": "structlog",
+      "version": "25.5.0"
+    },
+    {
+      "name": "tenacity",
+      "version": "9.1.4"
+    },
+    {
+      "name": "tiktoken",
+      "version": "0.13.0"
+    },
+    {
+      "name": "tqdm",
+      "version": "4.70.0"
+    },
+    {
+      "name": "truststore",
+      "version": "0.10.4"
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.16.0"
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.3"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.3"
+    },
+    {
+      "name": "urllib3",
+      "version": "2.7.0"
+    },
+    {
+      "name": "uuid-utils",
+      "version": "0.17.0"
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.52.1"
+    },
+    {
+      "name": "uvloop",
+      "version": "0.22.1"
+    },
+    {
+      "name": "watchfiles",
+      "version": "1.2.0"
+    },
+    {
+      "name": "wcmatch",
+      "version": "11.0"
+    },
+    {
+      "name": "websockets",
+      "version": "15.0.1"
+    },
+    {
+      "name": "xxhash",
+      "version": "3.8.1"
+    },
+    {
+      "name": "zipp",
+      "version": "4.1.0"
+    },
+    {
+      "name": "zstandard",
+      "version": "0.25.0"
+    }
+  ],
+  "specVersion": "1.6"
+}
