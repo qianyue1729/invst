@@ -1,9 +1,9 @@
 ---
 title: 通用第三方告警溯源实现任务
 artifact: TASKS
-version: "0.2"
+version: "0.3"
 status: approved-for-build
-date: 2026-08-10
+date: 2026-08-12
 spec: SPEC.md v0.3
 design: DESIGN.md v0.3
 impl: IMPL.md v0.3
@@ -529,7 +529,8 @@ uv run pytest tests\integration\test_deep_agents_demo.py
   Round、2 个 QueryAction/Attempt/Receipt、2 次 `ROUND_BARRIER` Wakeup 和 10 次真实模型
   调用；415.2 秒后由 Verifier 生效终态。
 - Regression: 140/140 全量测试、Ruff、basedpyright、Schema、无 close capability 与自动发布
-  Gate 全部通过；人工 Gate 仍为 `PENDING`，`release_eligible=false`。
+  Gate 全部通过；后续 T-011 回归扩展为 143/143。人工 Gate 仍为 `PENDING`，
+  `release_eligible=false`。
 
 ### Outcome
 
@@ -577,6 +578,172 @@ uv run python -m invst.release.verify_gates --all
 停止演示并移除忽略目录 `.demo/datasets/splunk-first-time-windows-service/`。数据集接入是本地
 只读投影，生产存储、案件状态和 Tool authority 均无需迁移或回滚。
 
+## T-011: Deep Agents UI 多轮流式可观测适配
+
+### Build Status
+
+- Status: `done`（2026-08-11）
+- Evidence: 外层 LangGraph 在离线 PostgreSQL E2E 中稳定产生 7 个更新：
+  `start_investigation → activation → worker → activation → worker → activation → finalize`；
+  143/143 全量测试、Ruff 和 basedpyright 通过。浏览器在最终报告形成前已显示 Task/Case、
+  Activation 1、QueryAction、QueryAttempt、Receipt、5 条记录与 `ROUND_BARRIER`。
+- Boundary: UI 只接收脱敏控制元数据、规范对象 ID、状态版本和计数；不包含 raw object locator、
+  wrapped key、原始正文或模型 reasoning content。PostgreSQL 仍是唯一案件事实源。
+
+### Outcome
+
+把原先单一阻塞 `run_activation` 节点拆为可恢复的 Supervisor start、单次 Activation、
+case-scoped Worker 和 report finalize 节点，并用条件边跨两个 Receipt/Wakeup 循环。每个节点完成后
+追加进度消息、结构化 `progress` 事件并推进 UI Tasks；同步数据库/模型工作放入线程，避免阻塞
+LangGraph API 事件循环。
+
+### Trace
+
+FR-02、FR-08、FR-19、FR-21；NFR-01、NFR-04、NFR-06、NFR-11；AC-08、AC-10、AC-15；
+ADR-02、ADR-05；IMP-D-003；T-009 API/UI、T-010 两轮数据集调查。
+
+### Acceptance
+
+- UI 在最终报告前依次看到案件建立、Activation、QueryAction/Attempt、Receipt/Wakeup、证据审阅、
+  第二轮与结论状态，不再只显示 `Running...`。
+- 外层 `progress` 事件具有稳定 kind 和 canonical IDs，Tasks 面板从 1/7 推进到全部完成。
+- Worker 领取 QueryAction 时按 `case_id` 隔离，不能消费其他 UI thread 的待执行动作。
+- thinking-mode provider 的 `reasoning_content` 只在内部模型调用间回传，不进入外层 state/UI。
+- timeout、连接错误、限流和 provider 5xx 转为 `RETRY` Wakeup；合同 4xx 保持 fail closed。
+
+### Verify
+
+```powershell
+$env:INVST_TEST_POSTGRES_DSN = "postgresql://invst:invst-dev-only@127.0.0.1:5432/invst"
+$env:INVST_DEMO_MODE = "offline"
+uv run pytest tests
+uv run ruff check src tests
+uv run basedpyright
+```
+
+### Rollback
+
+恢复 T-010 的单节点 demo graph；规范 Case、Round、QueryAction、Receipt、Wakeup 和报告无需迁移，
+但 UI 将再次只能在全案完成后看到最终输出。
+
+## T-012: 生产编排、预算与发布门收敛
+
+### Build Status
+
+- Status: `done`（2026-08-11）
+- Evidence: PostgreSQL 17 实测 162/162；Ruff、basedpyright、Schema snapshot 与
+  no-close capability check 通过。
+- Boundary: 不扩大模型权限，不自动批准任何人类 Gate；无签名时发布状态仍为 `PENDING`。
+
+### Outcome
+
+消除 demo 与生产 application 的两套激活编排；`ActivationScheduler` 现在领取 Wakeup、路由四个
+可推理 phase、调用 `DeepAgentActivationRunner`、处理 retry、写边界 Checkpoint 与 activation
+Token usage。Gateway 可执行实例必须覆盖声明可达的 handler，缺失项构造期和运行期均 fail closed。
+QueryWorker 在外部调用前预留 calls/rows/bytes/cost，调用后按实际用量结算；Receipt 事务写入 raw
+ingest journal。发布资格由自动 Gate 与 Ed25519 人类签署共同推导，不再硬编码。
+
+### Trace
+
+FR-02、FR-07、FR-08、FR-21；NFR-01、NFR-04、NFR-05、NFR-06、NFR-11；ADR-02、ADR-05；
+IMP-D-002、IMP-D-003、IMP-D-004、IMP-D-006、IMP-D-011；T-003、T-004、T-007、T-008、T-011。
+
+### Acceptance
+
+- `demo/multiround.py` 不再直接 claim Wakeup 或调用 Runner；真实多阶段入口位于 application scheduler。
+- Runtime 注入通过导出的 `RuntimeTaskEnvelope.v1` 校验，phase/version/budget 每次模型调用刷新。
+- Gateway handler 覆盖不完整时启动失败，永不返回静态 `accepted=true`。
+- contracts Tool 投影与 domain allowed-action 表逐 phase 一一对应并由合同测试锁定。
+- 模型审计读取 provider usage metadata，activation 持久化 input/output/total tokens。
+- QueryWorker 预算不足时不发起外部调用，成功/失败调用均结算已发生的用量。
+- Receipt 同事务写 `raw_ingest_journal=RECEIPT_LINKED`，只保留恢复引用和 locator 摘要。
+- 受控 raw fragment 读取写入 selector/field path 摘要化 access audit；未读取时不伪造访问记录。
+- 只有 release material 摘要、六项人类 Gate 和 Ed25519 签名全部吻合时才可 `release_eligible=true`。
+
+### Verify
+
+```powershell
+$env:INVST_TEST_POSTGRES_DSN = "postgresql://..."
+uv run pytest tests -q
+uv run ruff check src tests
+uv run basedpyright
+uv run python -m invst.contracts.export --check
+uv run python -m invst.tools.assert_no_close_capability
+uv run python -m invst.release.verify_gates --all
+```
+
+### Rollback
+
+可把 demo 重新接回手工编排并将 QueryWorker budget controller 替换为旧构造，但会重新引入截图所述
+生产漂移，因此只允许作为本地诊断回退。签名文件和私钥不进入仓库；删除签名配置会安全回到
+`human_status=PENDING`、`release_eligible=false`。
+
+## T-013: Canonical investigation persistence, unknown-evidence evaluation, and atomic budgets
+
+### Build Status
+
+- Status: `done`（2026-08-12；provider-backed quality gate remains pending）
+- Evidence: PostgreSQL 18 migrations and the complete suite pass with PostgreSQL mandatory;
+  Ruff, BasedPyright, schema snapshots, no-close check, and automated release gates pass.
+- Provider evidence: `unknown-evidence-latest.json` records the current upstream
+  `403 SUBSCRIPTION_NOT_FOUND` as `ERROR`; it is not treated as a model-quality pass.
+
+### Outcome
+
+The Host no longer supplies Intent, evidence-review, or conclusion templates. The model must read
+canonical state and bounded raw Receipt fragments, propose platform-neutral Intent, provide exact
+RawBindings, and select its own connected conclusion path. Hidden scenario truth is used only after
+the run for precision/recall evaluation. PostgreSQL now persists InvestigationIntent and compile
+records, EvidenceReviewBatch, Hypothesis, ConclusionCandidate/Attempt, ModelInvocationAudit, and a
+complete immutable `investigation-tree.v1` document for each commit.
+
+QueryAction creation now reserves calls/rows/bytes/cost atomically in the same transaction across
+Deployment, Case, Round, and Action accounts. Wakeup-to-Activation creation similarly reserves
+Token and wall-time budgets across Deployment, Case, and Activation accounts before model work.
+Worker/Activation completion settles actual usage and releases the remainder. Retry and
+non-retryable failures also settle reservations; non-retryable failures close the case as
+`TERMINAL/BLOCKED` instead of leaving a RUNNING activation.
+
+### Trace
+
+FR-06, FR-08, FR-10, FR-12, FR-13, FR-21; ADR-08, ADR-10, ADR-11, ADR-12;
+IMP-D-003, IMP-D-005, IMP-D-006, IMP-D-011; T-003, T-004, T-008, T-012.
+
+### Acceptance
+
+- Selecting a PostgreSQL test without `INVST_TEST_POSTGRES_DSN` is an explicit error, and the
+  release test gate fails before running a silently reduced suite.
+- Source and tests have zero Ruff and BasedPyright errors; all schema snapshots are current.
+- Model-visible tasks and Gateway responses contain no Host-created Intent/evidence/conclusion
+  answer template.
+- Every admitted observation cites an existing Receipt selector, reachable field path, and matching
+  raw-value digest; unbound candidates fail closed.
+- Canonical PostgreSQL rows exist for Intent, compile, Review, Conclusion, Model Audit, and complete
+  investigation-tree versions and remain tied to activation/model invocation IDs.
+- QueryAction budget reservations exist before QueryAttempt/Worker execution; model Token and wall
+  reservations exist before the first model call; all account invariants remain finite.
+- The offline protocol fixture passes the hidden-truth evaluation. Provider-backed evaluation must
+  separately pass after a valid provider subscription is supplied.
+
+### Verify
+
+```powershell
+$env:INVST_TEST_POSTGRES_DSN = "postgresql://..."
+$env:INVST_REQUIRE_POSTGRES_TESTS = "true"
+uv run pytest -q
+uv run ruff check src tests
+uv run basedpyright
+uv run python -m invst.contracts.export --check
+uv run python -m invst.release.verify_gates --all
+uv run python -m invst.release.unknown_evidence_eval
+```
+
+### Rollback
+
+Stop new case creation and workers, preserve canonical/audit/budget rows, then roll application code
+back without destructive migration rollback. Do not delete active or settled reservations; rebuild
+summaries from the immutable ledger and investigation commits.
+
 ## Task Acceptance Summary / 任务验收总览
 
 | Task | 最小可见结果 | 依赖 |
@@ -591,6 +758,9 @@ uv run python -m invst.release.verify_gates --all
 | T-008 | 全 Gate、Shadow、受控自动升级 | T-005、T-006、T-007 |
 | T-009 | 本地 Deep Agents API/UI 演示 | T-003、T-008 |
 | T-010 | 固定开源数据集的证据调查演示 | T-003、T-009 |
+| T-011 | UI 多轮节点流与脱敏进度事件 | T-009、T-010 |
+| T-012 | application 编排、强制预算、raw journal 与签名发布门 | T-003、T-004、T-007、T-008、T-011 |
+| T-013 | 未知证据评测、完整调查持久化与原子多层预算 | T-003、T-004、T-008、T-012 |
 
 ## Convergence Map / 收敛图
 
@@ -619,6 +789,14 @@ mindmap
       ✅ LangGraph API、固定版本 UI、DeepSeek/OpenAI/离线模式与只读 Tool 投影
     ✅ 开源数据调查
       ✅ 固定提交与哈希、两轮 QueryAction/Receipt/Wakeup、跨轮验链与 UI trace
+    ✅ UI 流式可观测
+      ✅ 7 节点更新、Tasks 进度、case-scoped Worker 与 provider 恢复
+    ✅ 生产路径收敛
+      ✅ Application Scheduler、Gateway fail-closed、typed Envelope 与 Token usage
+      ✅ Query budget、raw journal 和 Ed25519 人类发布签署
+    ✅ 未知证据与规范审计
+      ✅ Host 无答案模板、隐藏真值评测、Intent/Review/Conclusion/Model Audit 持久化
+      ✅ QueryAction 与 Activation 执行前多层预算预留、失败结算与 PostgreSQL 强制基线
 ```
 
 ## Task Gate / 任务门

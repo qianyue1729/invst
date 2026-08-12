@@ -1,0 +1,119 @@
+{
+  "contract_version": "dedale-real-query-e2e.v1",
+  "created_at": "2026-08-12T10:24:34.000000+00:00",
+  "entrypoint": "http://<lan-ip>:3000/langgraph",
+  "thread_id": "019ff580-9e58-7662-a3fe-9f75d7c4d6b9",
+  "task_id": "019ff580-b912-7c36-989f-38baf14d1940",
+  "case_id": "019ff580-b912-7cf6-84ca-d2aad1309b29",
+  "duration_seconds": 16.984,
+  "result": "SUCCEEDED",
+  "evaluation": {
+    "status": "PASS",
+    "hidden_truth_exposed_to_model": false,
+    "entity_f1": 1.0,
+    "evidence_f1": 1.0,
+    "verified_relation_count": 4
+  },
+  "execution": {
+    "provider_mode": "RAW_PARTITION_FIELD_QUERY",
+    "model_mode": "offline protocol model",
+    "activations": 4,
+    "query_rounds": 3,
+    "receipts": 3,
+    "model_invocations": 19
+  },
+  "primary_path": [
+    "CLIENT1.breach.local",
+    "ssh.exe",
+    "172.16.0.2",
+    "INTERNALSERVER",
+    "scp"
+  ],
+  "relations": [
+    "OBSERVED_ON",
+    "COMMUNICATED_WITH",
+    "RESOLVED_TO",
+    "OBSERVED_ON"
+  ],
+  "raw_observation_refs": [
+    "dedale-raw:85d30eb0a68f3fe5b155a39876d0c5fc3ba903b83cd4d62b9cb40192ff338391",
+    "dedale-raw:df411b03ceb77b409ba65c56663aa63ea8a3af148921a9a8fca521620e9ce5df",
+    "dedale-raw:9980bfe651d466742b21fcddac72da620e22af4932c5a4fd9a613468e4e31846"
+  ],
+  "queries": [
+    {
+      "query_ref": "dedale-client1-ssh-raw",
+      "source": "system_endpoint_events",
+      "filters": {
+        "start": "2025-01-10T11:33:30Z",
+        "end": "2025-01-10T11:34:05Z",
+        "hosts": ["CLIENT1.breach.local"],
+        "ips": ["172.16.0.2"],
+        "processes": ["ssh.exe"],
+        "usernames": ["client1"],
+        "event_types": ["process_start"],
+        "text_terms": ["samba-tool"]
+      },
+      "candidate_partitions": 1,
+      "files_scanned": 1,
+      "rows_scanned": 355,
+      "records_returned": 1,
+      "compressed_bytes_scanned": 546541,
+      "uncompressed_bytes_scanned": 1249335,
+      "elapsed_ms": 25.025
+    },
+    {
+      "query_ref": "dedale-internalserver-identity-raw",
+      "source": "zeek_orange_dmz",
+      "filters": {
+        "start": "2025-01-10T11:36:30Z",
+        "end": "2025-01-10T11:38:00Z",
+        "hosts": ["internalserver"],
+        "ips": ["172.16.0.2"],
+        "processes": [],
+        "usernames": [],
+        "event_types": ["event"],
+        "text_terms": ["server_dns_computer_name"]
+      },
+      "candidate_partitions": 1,
+      "files_scanned": 1,
+      "rows_scanned": 14,
+      "records_returned": 1,
+      "compressed_bytes_scanned": 1547,
+      "uncompressed_bytes_scanned": 11211,
+      "elapsed_ms": 8.463
+    },
+    {
+      "query_ref": "dedale-internal-scp-raw",
+      "source": "system_endpoint_events",
+      "filters": {
+        "start": "2025-01-10T11:42:08Z",
+        "end": "2025-01-10T11:42:09Z",
+        "hosts": ["internalserver"],
+        "ips": [],
+        "processes": ["scp"],
+        "usernames": ["root"],
+        "event_types": ["auditd"],
+        "text_terms": []
+      },
+      "candidate_partitions": 1,
+      "files_scanned": 1,
+      "rows_scanned": 5163,
+      "records_returned": 1,
+      "compressed_bytes_scanned": 642153,
+      "uncompressed_bytes_scanned": 9456770,
+      "elapsed_ms": 131.414
+    }
+  ],
+  "leakage_checks": {
+    "curated_fact_refs_returned": false,
+    "ground_truth_fields_returned": false,
+    "class_bearing_archive_names_returned": false,
+    "hidden_answers_in_ui_files": false
+  },
+  "verification": {
+    "pytest": "180 passed in 55.77s",
+    "ruff": "passed",
+    "basedpyright": "0 errors, 0 warnings"
+  }
+}

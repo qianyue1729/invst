@@ -68,7 +68,7 @@ def property_names(value: Any) -> set[str]:
 )
 def test_model_tool_projection_exactly_matches_canonical_phase(phase: SopPhase) -> None:
     context = context_for(phase)
-    tools = create_gateway_tools(GatewayToolExecutor())
+    tools = create_gateway_tools(GatewayToolExecutor.schema_only())
     request = ModelRequest(
         model=FakeMessagesListChatModel(responses=[AIMessage(content="done")]),
         messages=[],
@@ -95,7 +95,7 @@ def test_model_tool_arguments_cannot_choose_host_scope_or_idempotency() -> None:
         "effect_key",
         "tool_call_id",
     }
-    for tool in create_gateway_tools(GatewayToolExecutor()):
+    for tool in create_gateway_tools(GatewayToolExecutor.schema_only()):
         assert property_names(tool.args_schema.model_json_schema()).isdisjoint(forbidden)
 
 
@@ -114,7 +114,7 @@ def test_real_deep_agents_harness_has_no_checkpointer_or_store() -> None:
     harness = AlertTracingHarness(
         model=FakeMessagesListChatModel(responses=[AIMessage(content="done")]),
         provider_key="fakemessageslistchatmodel",
-        executor=GatewayToolExecutor(),
+        executor=GatewayToolExecutor.schema_only(),
         prompts=PromptBundle.load(),
         raw_cache=EphemeralRawCache(),
         audit_sink=ModelAuditSink(),

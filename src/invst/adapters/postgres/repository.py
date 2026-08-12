@@ -16,6 +16,10 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from invst.application.ids import canonical_digest, new_uuid7
+from invst.application.investigation_tree import (
+    commit_investigation_tree,
+    initial_investigation_tree,
+)
 from invst.contracts.enums import ErrorScope, ExternalActionStatus
 from invst.contracts.tools import (
     AlertTracingReport,
@@ -30,12 +34,31 @@ Row = dict[str, Any]
 
 
 class PostgresCanonicalRepository:
-    def __init__(self, dsn: str, *, lease_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        lease_seconds: int = 60,
+        deployment_token_limit: int = 1_048_576,
+        deployment_wall_time_ms_limit: int = 28_800_000,
+        case_token_limit: int = 262_144,
+        case_wall_time_ms_limit: int = 7_200_000,
+    ) -> None:
         self._dsn = dsn
         self._lease_seconds = lease_seconds
+        self._deployment_token_limit = deployment_token_limit
+        self._deployment_wall_time_ms_limit = deployment_wall_time_ms_limit
+        self._case_token_limit = case_token_limit
+        self._case_wall_time_ms_limit = case_wall_time_ms_limit
 
     def _connect(self) -> psycopg.Connection[Row]:
         return psycopg.connect(self._dsn, row_factory=dict_row)
+
+    @property
+    def dsn(self) -> str:
+        """Bounded bootstrap access for application-owned worker adapters."""
+
+        return self._dsn
 
     def count(self, table: str) -> int:
         allowed = {
@@ -52,11 +75,20 @@ class PostgresCanonicalRepository:
             "invst_query.query_action",
             "invst_query.query_attempt",
             "invst_query.receipt",
+            "invst_query.investigation_intent",
+            "invst_query.intent_compile_record",
+            "invst_agent.model_invocation_audit",
+            "invst_core.evidence_review_batch",
+            "invst_core.hypothesis",
+            "invst_core.conclusion_candidate",
+            "invst_core.conclusion_attempt",
             "invst_query.budget_account",
             "invst_query.budget_reservation",
             "invst_query.budget_ledger_entry",
+            "invst_query.raw_ingest_journal",
             "invst_asset.candidate_working_copy",
             "invst_audit.candidate_digest_change",
+            "invst_audit.raw_evidence_access",
             "invst_governance.review_session",
             "invst_governance.case_escalation_decision",
             "invst_governance.asset_promotion_decision",
@@ -70,15 +102,25 @@ class PostgresCanonicalRepository:
 
     def rows(self, table: str) -> list[Row]:
         allowed = {
+            "invst_agent.agent_activation",
             "invst_agent.wakeup_event",
             "invst_query.query_action",
             "invst_query.query_attempt",
             "invst_query.receipt",
+            "invst_query.investigation_intent",
+            "invst_query.intent_compile_record",
+            "invst_agent.model_invocation_audit",
+            "invst_core.evidence_review_batch",
+            "invst_core.hypothesis",
+            "invst_core.conclusion_candidate",
+            "invst_core.conclusion_attempt",
             "invst_query.budget_account",
             "invst_query.budget_reservation",
             "invst_query.budget_ledger_entry",
+            "invst_query.raw_ingest_journal",
             "invst_asset.candidate_working_copy",
             "invst_audit.candidate_digest_change",
+            "invst_audit.raw_evidence_access",
             "invst_governance.review_session",
             "invst_governance.case_escalation_decision",
             "invst_governance.asset_promotion_decision",
@@ -95,10 +137,19 @@ class PostgresCanonicalRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
+                UPDATE invst_core.deployment
+                SET status = 'SUSPENDED'
+                WHERE status = 'ACTIVE' AND deployment_id <> %s
+                """,
+                (fixture.deployment_id,),
+            )
+            cursor.execute(
+                """
                 INSERT INTO invst_core.deployment
                     (deployment_id, logical_tenant_key, status, kek_ref)
                 VALUES (%s, %s, 'ACTIVE', %s)
-                ON CONFLICT (deployment_id) DO NOTHING
+                ON CONFLICT (deployment_id) DO UPDATE
+                SET status = 'ACTIVE', kek_ref = EXCLUDED.kek_ref
                 """,
                 (fixture.deployment_id, f"test-{fixture.deployment_id}", "fake-kms/deployment-key"),
             )
@@ -147,17 +198,23 @@ class PostgresCanonicalRepository:
                      adapter_json, strategy_json, combination_json,
                      capability_compatibility_json, version, strategy_version_ref,
                      approved_at, status)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, 'asset-v1', %s, %s, 'APPROVED')
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'APPROVED')
                 ON CONFLICT (asset_bundle_version_id) DO NOTHING
                 """,
                 (
                     fixture.asset_bundle_version_id,
                     fixture.deployment_id,
-                    canonical_digest("approved-asset-v1"),
+                    canonical_digest(f"approved-asset:{fixture.strategy_version_ref}"),
                     Jsonb({"capability": "fake.read_security_events"}),
                     Jsonb({"minimum_relation_count": 2}),
-                    Jsonb({"adapter": "asset-v1", "strategy": fixture.strategy_version_ref}),
+                    Jsonb(
+                        {
+                            "adapter": "asset-v1",
+                            "strategy": fixture.strategy_version_ref,
+                        }
+                    ),
                     Jsonb({"schema_fingerprint": "f" * 64}),
+                    f"asset:{fixture.strategy_version_ref}",
                     fixture.strategy_version_ref,
                     now,
                 ),
@@ -170,17 +227,31 @@ class PostgresCanonicalRepository:
                      model_profile_ref, prompt_bundle_ref, max_model_steps,
                      max_tool_calls, max_tokens, max_wall_time_ms, human_gate_policy,
                      content_digest, status, approved_by)
-                VALUES (%s, %s, 'autonomy-v1', %s, %s, 'fake-model', 'prompt-v1',
-                        12, 16, 10000, 120000, %s, %s, 'ACTIVE', 'test')
+                VALUES (%s, %s, %s, %s, %s, 'fake-model', 'prompt-v1',
+                        %s, %s, %s, %s, %s, %s, 'ACTIVE', 'test')
                 ON CONFLICT (autonomy_policy_version_id) DO NOTHING
                 """,
                 (
                     fixture.autonomy_policy_version_id,
                     fixture.deployment_id,
+                    f"autonomy:{fixture.strategy_version_ref}",
                     Jsonb({"PLANNING": ["SUBMIT_INVESTIGATION_INTENTS"]}),
                     Jsonb({"frontier-planning": "v1", "evidence-review": "v1"}),
+                    int(getattr(fixture, "max_model_steps", 12)),
+                    int(getattr(fixture, "max_tool_calls", 16)),
+                    int(getattr(fixture, "max_tokens", 10_000)),
+                    int(getattr(fixture, "max_wall_time_ms", 120_000)),
                     Jsonb({"candidate_requires_human": True}),
-                    canonical_digest("autonomy-v1"),
+                    canonical_digest(
+                        [
+                            "autonomy-v1",
+                            str(fixture.deployment_id),
+                            str(fixture.autonomy_policy_version_id),
+                            fixture.strategy_version_ref,
+                            int(getattr(fixture, "max_model_steps", 12)),
+                            int(getattr(fixture, "max_tokens", 10_000)),
+                        ]
+                    ),
                 ),
             )
 
@@ -333,14 +404,7 @@ class PostgresCanonicalRepository:
 
             case_id, dispatch_id, task_id = new_uuid7(), new_uuid7(), new_uuid7()
             thread_id, commit_id, event_id = new_uuid7(), new_uuid7(), new_uuid7()
-            tree_document = {
-                "contract_version": "investigation-tree.v1",
-                "initial_entities": [
-                    item.model_dump(mode="json") for item in request.initial_entities
-                ],
-                "frontier": ["initial-entry-path"],
-                "external_claim_refs": [f"alert:{request.alert_external_ref}"],
-            }
+            tree_document = initial_investigation_tree(case_id, request).model_dump(mode="json")
             change_digest = canonical_digest(tree_document)
             empty_digest = canonical_digest([])
             cursor.execute(
@@ -437,7 +501,14 @@ class PostgresCanonicalRepository:
                     case_id,
                     request.alert_external_ref,
                     commit_id,
-                    Jsonb({"initial_entities": tree_document["initial_entities"]}),
+                    Jsonb(
+                        {
+                            "initial_entities": [
+                                item.model_dump(mode="json")
+                                for item in request.initial_entities
+                            ]
+                        }
+                    ),
                 ),
             )
             cursor.execute(
@@ -627,6 +698,12 @@ class PostgresCanonicalRepository:
                 raise KeyError(activation_id)
             if state["state"] not in {"RUNNING", "LEASED"}:
                 return state
+            self._settle_activation_reservations_sql(
+                cursor,
+                activation=state,
+                actual_by_resource={"TOKENS": 0, "WALL_TIME_MS": 0},
+                outcome="retry",
+            )
             self._finish_activation_sql(
                 cursor,
                 activation_id,
@@ -658,6 +735,79 @@ class PostgresCanonicalRepository:
                 source_ref=str(activation_id),
                 source_state_version=int(state["state_version"]),
                 dedupe_key=f"{state['case_id']}:MODEL_RETRY:{activation_id}",
+            )
+
+    def fail_activation(self, activation_id: UUID, *, error_code: str) -> None:
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT a.*, c.state_version, c.sop_phase, c.current_commit_id
+                FROM invst_agent.agent_activation a
+                JOIN invst_core.case_record c USING (case_id)
+                WHERE a.activation_id = %s
+                FOR UPDATE OF a, c
+                """,
+                (activation_id,),
+            )
+            state = cursor.fetchone()
+            if state is None:
+                raise KeyError(activation_id)
+            if state["state"] not in {"RUNNING", "LEASED"}:
+                return
+            self._settle_activation_reservations_sql(
+                cursor,
+                activation=state,
+                actual_by_resource={"TOKENS": 0, "WALL_TIME_MS": 0},
+                outcome="failed",
+            )
+            next_version = int(state["state_version"]) + 1
+            cursor.execute(
+                """
+                UPDATE invst_core.case_record
+                SET lifecycle_status = 'TERMINAL', sop_phase = 'TERMINAL',
+                    investigation_result = 'BLOCKED', state_version = %s,
+                    block_scope = 'CASE_SCOPED', terminal_reason_code = %s,
+                    terminal_at = now(), waiting_reason = NULL, waiting_ref = NULL
+                WHERE case_id = %s AND state_version = %s
+                RETURNING *
+                """,
+                (next_version, error_code, state["case_id"], state["state_version"]),
+            )
+            terminal = cursor.fetchone()
+            if terminal is None:
+                raise DomainFailure(
+                    ErrorScope.SYSTEM_CONSISTENCY,
+                    "ACTIVATION_FAILURE_STATE_RACE",
+                    "Non-retryable activation failure could not close the case",
+                )
+            self._finish_activation_sql(cursor, activation_id, terminal, "FAILED", None)
+            cursor.execute(
+                """
+                UPDATE invst_agent.agent_activation
+                SET error_scope = 'CASE_SCOPED', error_code = %s,
+                    usage_json = %s
+                WHERE activation_id = %s
+                """,
+                (
+                    error_code,
+                    Jsonb(
+                        {
+                            "input_tokens": 0,
+                            "output_tokens": 0,
+                            "total_tokens": 0,
+                            "wall_time_ms": 0,
+                        }
+                    ),
+                    activation_id,
+                ),
+            )
+            cursor.execute(
+                """
+                UPDATE invst_agent.agent_dispatch
+                SET runtime_status = 'FAILED', terminal_at = now()
+                WHERE dispatch_id = %s
+                """,
+                (state["dispatch_id"],),
             )
 
     def request_conclusion(
@@ -751,7 +901,7 @@ class PostgresCanonicalRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT w.*, d.subagent_thread_id
+                SELECT w.*, d.subagent_thread_id, d.task_id
                 FROM invst_agent.wakeup_event w
                 JOIN invst_agent.agent_dispatch d USING (dispatch_id)
                 WHERE w.state = 'PENDING'
@@ -770,12 +920,70 @@ class PostgresCanonicalRepository:
             if event is None:
                 return None
             cursor.execute(
-                "SELECT * FROM invst_core.case_record WHERE case_id = %s FOR UPDATE",
+                """
+                SELECT c.*, policy.max_model_steps, policy.max_tool_calls,
+                       policy.max_tokens, policy.max_wall_time_ms
+                FROM invst_core.case_record c
+                JOIN invst_agent.autonomy_policy_version policy
+                  USING (autonomy_policy_version_id)
+                WHERE c.case_id = %s FOR UPDATE OF c
+                """,
                 (event["case_id"],),
             )
             case = cursor.fetchone()
             activation_id = new_uuid7()
             lease_token = str(new_uuid7())
+            activation_budget = {
+                "model_steps": int(case["max_model_steps"]),
+                "tool_calls": int(case["max_tool_calls"]),
+                "tokens": int(case["max_tokens"]),
+                "wall_time_ms": int(case["max_wall_time_ms"]),
+                "case_tokens": self._case_token_limit,
+                "case_wall_time_ms": self._case_wall_time_ms_limit,
+                "deployment_tokens": self._deployment_token_limit,
+                "deployment_wall_time_ms": self._deployment_wall_time_ms_limit,
+            }
+            activation_reservations: list[dict[str, Any]] = []
+            for resource, amount, case_limit, deployment_limit in (
+                (
+                    "TOKENS",
+                    activation_budget["tokens"],
+                    activation_budget["case_tokens"],
+                    activation_budget["deployment_tokens"],
+                ),
+                (
+                    "WALL_TIME_MS",
+                    activation_budget["wall_time_ms"],
+                    activation_budget["case_wall_time_ms"],
+                    activation_budget["deployment_wall_time_ms"],
+                ),
+            ):
+                for scope_type, scope_ref, limit in (
+                    ("DEPLOYMENT", UUID(str(case["deployment_id"])), deployment_limit),
+                    ("CASE", UUID(str(case["case_id"])), case_limit),
+                    ("ACTIVATION", activation_id, amount),
+                ):
+                    reservation_id = self._reserve_budget_sql(
+                        cursor,
+                        scope_type=scope_type,
+                        scope_ref=scope_ref,
+                        resource=resource,
+                        limit=limit,
+                        amount=amount,
+                        effect_key=(
+                            f"activation:{activation_id}:{scope_type}:{resource}:reserve"
+                        ),
+                    )
+                    activation_reservations.append(
+                        {
+                            "scope_type": scope_type,
+                            "scope_ref": str(scope_ref),
+                            "resource": resource,
+                            "reservation_id": str(reservation_id),
+                            "amount": amount,
+                        }
+                    )
+            activation_budget["reservation_refs"] = activation_reservations
             cursor.execute(
                 """
                 INSERT INTO invst_agent.agent_activation
@@ -797,7 +1005,7 @@ class PostgresCanonicalRepository:
                     owner,
                     lease_token,
                     now + timedelta(seconds=180),
-                    Jsonb({"model_steps": 12, "tool_calls": 16}),
+                    Jsonb(activation_budget),
                     Jsonb({}),
                     now,
                 ),
@@ -823,6 +1031,7 @@ class PostgresCanonicalRepository:
                 "dispatch_id": event["dispatch_id"],
                 "case_id": event["case_id"],
                 "subagent_thread_id": event["subagent_thread_id"],
+                "task_id": event["task_id"],
                 "trigger_event_id": event["event_id"],
                 "input_state_version": case["state_version"],
                 "input_phase": case["sop_phase"],
@@ -835,13 +1044,21 @@ class PostgresCanonicalRepository:
         query_plan: Mapping[str, Any],
         *,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
+        budget_limits: Mapping[str, int] | None = None,
     ) -> Row:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT a.*, c.current_commit_id, c.state_version, c.sop_phase, c.case_id
+                SELECT a.*, c.current_commit_id, c.state_version, c.sop_phase, c.case_id,
+                       c.deployment_id, c.asset_mode, c.asset_bundle_version_id,
+                       c.candidate_id, c.initial_capability_snapshot_id,
+                       candidate.content_digest AS candidate_digest
                 FROM invst_agent.agent_activation a
                 JOIN invst_core.case_record c USING (case_id)
+                LEFT JOIN invst_asset.candidate_working_copy candidate
+                  ON candidate.candidate_id = c.candidate_id
                 WHERE a.activation_id = %s
                 FOR UPDATE OF a, c
                 """,
@@ -894,13 +1111,76 @@ class PostgresCanonicalRepository:
                     action_set_digest,
                 ),
             )
+            intent_id = None
+            compile_id = None
+            if planning_output is not None and planning_output.get("intents"):
+                intent = dict(planning_output["intents"][0])
+                intent_id, compile_id = new_uuid7(), new_uuid7()
+                cursor.execute(
+                    """
+                    INSERT INTO invst_query.investigation_intent
+                        (intent_id, case_id, round_id, client_ref, gap_ref,
+                         parent_intent_id, refinement_index, model_invocation_id,
+                         intent_json, intent_digest, status)
+                    VALUES (%s, %s, %s, %s, %s, %s, 0, %s, %s, %s, 'COMPILED')
+                    """,
+                    (
+                        intent_id,
+                        state["case_id"],
+                        round_id,
+                        str(intent["client_ref"]),
+                        UUID(str(intent["gap_ref"])),
+                        intent.get("narrowing_parent_intent_ref"),
+                        model_invocation_id,
+                        Jsonb(intent),
+                        canonical_digest(intent),
+                    ),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO invst_query.intent_compile_record
+                        (compile_id, intent_id, attempt_index,
+                         asset_version_or_candidate_digest, capability_snapshot_id,
+                         budget_view_digest, result_kind, query_plan_json,
+                         feedback_json, result_digest, effect_key)
+                    VALUES (%s, %s, 1, %s, %s, %s, 'COMPILED', %s, NULL, %s, %s)
+                    """,
+                    (
+                        compile_id,
+                        intent_id,
+                        (
+                            str(state["asset_bundle_version_id"])
+                            if state["asset_mode"] == "APPROVED"
+                            else str(state["candidate_digest"])
+                        ),
+                        state["initial_capability_snapshot_id"],
+                        canonical_digest(
+                            {
+                                "estimated_usage": query_plan.get("estimated_usage", {}),
+                                "limits": dict(budget_limits or {}),
+                            }
+                        ),
+                        Jsonb(dict(query_plan)),
+                        canonical_digest(query_plan),
+                        f"compile:{intent_id}:1",
+                    ),
+                )
+            budget_refs = self._reserve_action_budgets_sql(
+                cursor,
+                state=state,
+                round_id=round_id,
+                action_id=action_id,
+                query_plan=query_plan,
+                limits=budget_limits,
+            )
             cursor.execute(
                 """
                 INSERT INTO invst_query.query_action
                     (action_id, case_id, round_id, logical_idempotency_key,
                      query_plan_json, plan_digest, schema_fingerprint,
-                     state, attempt_count, max_attempts)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, 'READY', 0, 3)
+                     state, attempt_count, max_attempts, intent_id, compile_id,
+                     budget_reservation_refs_json)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'READY', 0, 3, %s, %s, %s)
                 RETURNING *
                 """,
                 (
@@ -911,6 +1191,9 @@ class PostgresCanonicalRepository:
                     Jsonb(dict(query_plan)),
                     canonical_digest(query_plan),
                     query_plan["schema_fingerprint"],
+                    intent_id,
+                    compile_id,
+                    Jsonb(budget_refs),
                 ),
             )
             action = cursor.fetchone()
@@ -951,18 +1234,19 @@ class PostgresCanonicalRepository:
             )
             return action
 
-    def claim_next_action(self, owner: str) -> Row | None:
+    def claim_next_action(self, owner: str, *, case_id: UUID | None = None) -> Row | None:
         now = datetime.now(UTC)
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT * FROM invst_query.query_action
                 WHERE (state = 'READY' OR (state = 'LEASED' AND lease_expires_at <= %s))
+                  AND (%s::uuid IS NULL OR case_id = %s::uuid)
                   AND attempt_count < max_attempts
                 ORDER BY created_at
                 FOR UPDATE SKIP LOCKED LIMIT 1
                 """,
-                (now,),
+                (now, case_id, case_id),
             )
             action = cursor.fetchone()
             if action is None:
@@ -1011,6 +1295,7 @@ class PostgresCanonicalRepository:
         attempt_id: UUID,
         object_metadata: Mapping[str, Any],
         record_index: Sequence[Mapping[str, Any]],
+        actual_usage: Mapping[str, int] | None = None,
     ) -> Row:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -1092,6 +1377,31 @@ class PostgresCanonicalRepository:
             )
             cursor.execute(
                 """
+                INSERT INTO invst_query.raw_ingest_journal
+                    (journal_id, attempt_id, deployment_id, case_id,
+                     object_key_digest, internal_recovery_json, state, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 'RECEIPT_LINKED', %s)
+                ON CONFLICT (attempt_id) DO UPDATE
+                SET internal_recovery_json = EXCLUDED.internal_recovery_json,
+                    state = 'RECEIPT_LINKED', updated_at = EXCLUDED.updated_at
+                """,
+                (
+                    new_uuid7(),
+                    attempt_id,
+                    action["deployment_id"],
+                    action["case_id"],
+                    canonical_digest(object_metadata["internal_object_locator"]),
+                    Jsonb(
+                        {
+                            "raw_object_id": str(raw_object_id),
+                            "receipt_id": str(receipt_id),
+                        }
+                    ),
+                    now,
+                ),
+            )
+            cursor.execute(
+                """
                 UPDATE invst_query.query_action
                 SET state = 'SUCCEEDED', canonical_receipt_id = %s,
                     lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
@@ -1101,19 +1411,28 @@ class PostgresCanonicalRepository:
                 (receipt_id, action["action_id"]),
             )
             canonical_success = cursor.fetchone() is not None
+            usage = actual_usage or {
+                "calls": 1,
+                "rows": len(record_index),
+                "bytes": int(object_metadata["size_bytes"]),
+                "cost_units": 1,
+            }
             cursor.execute(
                 """
                 UPDATE invst_query.query_attempt
                 SET state = %s, call_finished_at = %s,
-                    actual_rows = %s, actual_bytes = %s, actual_cost_units = 1,
+                    actual_calls = %s, actual_rows = %s,
+                    actual_bytes = %s, actual_cost_units = %s,
                     receipt_id = %s
                 WHERE attempt_id = %s
                 """,
                 (
                     "SUCCEEDED" if canonical_success else "DUPLICATE_SUCCESS",
                     now,
-                    len(record_index),
-                    object_metadata["size_bytes"],
+                    int(usage["calls"]),
+                    int(usage["rows"]),
+                    int(usage["bytes"]),
+                    int(usage["cost_units"]),
                     receipt_id,
                     attempt_id,
                 ),
@@ -1186,11 +1505,89 @@ class PostgresCanonicalRepository:
             )
             return cursor.fetchone()
 
+    def record_activation_usage(
+        self,
+        activation_id: UUID,
+        *,
+        input_tokens: int,
+        output_tokens: int,
+        wall_time_ms: int = 0,
+    ) -> None:
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT activation_id, case_id, budget_json
+                FROM invst_agent.agent_activation
+                WHERE activation_id = %s FOR UPDATE
+                """,
+                (activation_id,),
+            )
+            activation = cursor.fetchone()
+            if activation is None:
+                raise KeyError(activation_id)
+            total_tokens = input_tokens + output_tokens
+            usage_by_resource = {"TOKENS": total_tokens, "WALL_TIME_MS": wall_time_ms}
+            self._settle_activation_reservations_sql(
+                cursor,
+                activation=activation,
+                actual_by_resource=usage_by_resource,
+                outcome="completed",
+            )
+            cursor.execute(
+                """
+                UPDATE invst_agent.agent_activation
+                SET usage_json = %s
+                WHERE activation_id = %s
+                """,
+                (
+                    Jsonb(
+                        {
+                            "input_tokens": input_tokens,
+                            "output_tokens": output_tokens,
+                            "total_tokens": input_tokens + output_tokens,
+                            "wall_time_ms": wall_time_ms,
+                        }
+                    ),
+                    activation_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(activation_id)
+
+    def record_model_invocation(self, invocation: Mapping[str, Any]) -> None:
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO invst_agent.model_invocation_audit
+                    (invocation_id, case_id, activation_id, phase, state_version,
+                     model_provider, model_id, prompt_bundle_version, prompt_digest,
+                     input_digest, output_digest, input_tokens, output_tokens, latency_ms)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (invocation_id) DO NOTHING
+                """,
+                (
+                    invocation["invocation_id"],
+                    invocation["case_id"],
+                    invocation["activation_id"],
+                    invocation["phase"],
+                    invocation["state_version"],
+                    invocation["model_provider"],
+                    invocation["model_id"],
+                    invocation["prompt_bundle_version"],
+                    invocation["prompt_digest"],
+                    invocation["input_digest"],
+                    invocation["output_digest"],
+                    invocation["input_tokens"],
+                    invocation["output_tokens"],
+                    invocation["latency_ms"],
+                ),
+            )
+
     def receipt_for_case(self, case_id: UUID) -> Row:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT r.*, ro.internal_object_locator, qa.round_id, rr.round_no
+                SELECT r.*, ro.internal_object_locator, qa.action_id, qa.round_id, rr.round_no
                 FROM invst_query.receipt r
                 JOIN invst_query.raw_object_metadata ro USING (raw_object_id)
                 JOIN invst_query.query_action qa
@@ -1215,7 +1612,7 @@ class PostgresCanonicalRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT r.*, ro.internal_object_locator, qa.round_id, rr.round_no
+                SELECT r.*, ro.internal_object_locator, qa.action_id, qa.round_id, rr.round_no
                 FROM invst_query.receipt r
                 JOIN invst_query.raw_object_metadata ro USING (raw_object_id)
                 JOIN invst_query.query_action qa
@@ -1231,6 +1628,41 @@ class PostgresCanonicalRepository:
                 row["record_index"] = row.pop("record_index_json")
             return rows
 
+    def record_raw_evidence_access(
+        self,
+        *,
+        deployment_id: UUID,
+        case_id: UUID,
+        receipt_id: UUID,
+        actor_id: str,
+        purpose: str,
+        record_selectors: Sequence[str],
+        field_paths: Sequence[str],
+        result: str,
+    ) -> None:
+        if result not in {"ALLOWED", "DENIED", "BLOCKED"}:
+            raise ValueError("invalid raw evidence access result")
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO invst_audit.raw_evidence_access
+                    (access_id, deployment_id, case_id, receipt_id, actor_id,
+                     purpose, selector_digest, field_path_digest, result)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    new_uuid7(),
+                    deployment_id,
+                    case_id,
+                    receipt_id,
+                    actor_id,
+                    purpose,
+                    canonical_digest(record_selectors),
+                    canonical_digest(field_paths),
+                    result,
+                ),
+            )
+
     def commit_round(
         self,
         *,
@@ -1238,13 +1670,16 @@ class PostgresCanonicalRepository:
         graph: Mapping[str, Sequence[Mapping[str, Any]]],
         continue_investigation: bool = False,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        evidence_review_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> UUID:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT a.*, c.deployment_id, c.current_commit_id,
                        c.current_commit_seq, c.state_version, c.sop_phase,
-                       r.round_id, r.input_commit_id, r.action_set_digest
+                       r.round_id, r.round_no, r.input_commit_id, r.action_set_digest
                 FROM invst_agent.agent_activation a
                 JOIN invst_core.case_record c USING (case_id)
                 JOIN invst_core.round_record r
@@ -1310,12 +1745,37 @@ class PostgresCanonicalRepository:
                     effect_key,
                 ),
             )
-            tree_document = {
-                "contract_version": "investigation-tree.v1",
-                "frontier": [],
-                "completed_round": str(state["round_id"]),
-                "conclusion_ready": not continue_investigation,
-            }
+            cursor.execute(
+                """
+                SELECT tree_document FROM invst_core.investigation_tree_version
+                WHERE case_id = %s AND commit_id = %s
+                """,
+                (state["case_id"], state["current_commit_id"]),
+            )
+            previous_tree = cursor.fetchone()["tree_document"]
+            cursor.execute(
+                """
+                SELECT r.receipt_id
+                FROM invst_query.receipt r
+                JOIN invst_query.query_attempt attempt USING (attempt_id)
+                JOIN invst_query.query_action action USING (action_id)
+                WHERE action.round_id = %s AND r.validation_status = 'VALID'
+                ORDER BY r.created_at
+                """,
+                (state["round_id"],),
+            )
+            receipt_refs = [UUID(str(item["receipt_id"])) for item in cursor.fetchall()]
+            tree_document = commit_investigation_tree(
+                previous_tree,
+                case_id=UUID(str(state["case_id"])),
+                round_id=UUID(str(state["round_id"])),
+                round_no=int(state["round_no"]),
+                receipt_refs=receipt_refs,
+                admitted_fact_refs=[UUID(str(item["fact_id"])) for item in graph["facts"]],
+                planning_output=planning_output,
+                evidence_review_output=evidence_review_output,
+                continue_investigation=continue_investigation,
+            ).model_dump(mode="json")
             cursor.execute(
                 """
                 INSERT INTO invst_core.investigation_tree_version
@@ -1332,6 +1792,57 @@ class PostgresCanonicalRepository:
                     canonical_digest(tree_document),
                 ),
             )
+            if evidence_review_output is not None:
+                review_batch_id = new_uuid7()
+                receipt_set_digest = canonical_digest(sorted(str(item) for item in receipt_refs))
+                cursor.execute(
+                    """
+                    INSERT INTO invst_core.evidence_review_batch
+                        (review_batch_id, case_id, round_id, receipt_set_json,
+                         receipt_set_digest, input_commit_id, activation_id,
+                         model_invocation_id, state, output_json, output_digest,
+                         output_commit_id, committed_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
+                            'COMMITTED', %s, %s, %s, now())
+                    """,
+                    (
+                        review_batch_id,
+                        state["case_id"],
+                        state["round_id"],
+                        Jsonb([str(item) for item in receipt_refs]),
+                        receipt_set_digest,
+                        state["current_commit_id"],
+                        activation_id,
+                        model_invocation_id,
+                        Jsonb(dict(evidence_review_output)),
+                        canonical_digest(evidence_review_output),
+                        commit_id,
+                    ),
+                )
+                for index, inference in enumerate(
+                    evidence_review_output.get("semantic_inferences", [])
+                ):
+                    cursor.execute(
+                        """
+                        INSERT INTO invst_core.hypothesis
+                            (hypothesis_id, case_id, review_batch_id, first_commit_id,
+                             inference_type, statement, suggested_gap, confidence,
+                             supporting_bindings_json, hypothesis_digest)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            new_uuid7(),
+                            state["case_id"],
+                            review_batch_id,
+                            commit_id,
+                            inference["inference_type"],
+                            inference["statement"],
+                            inference["suggested_gap"],
+                            inference["confidence"],
+                            Jsonb(inference.get("supporting_raw_bindings", [])),
+                            canonical_digest([index, inference]),
+                        ),
+                    )
             cursor.execute(
                 """
                 INSERT INTO invst_core.evidence_graph_version
@@ -1494,6 +2005,8 @@ class PostgresCanonicalRepository:
         activation_id: UUID,
         report: AlertTracingReport,
         proof: Mapping[str, Any],
+        conclusion_candidate: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> tuple[Row, bool]:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -1537,14 +2050,51 @@ class PostgresCanonicalRepository:
                         "CASE_ESCALATION_APPROVAL_REQUIRED",
                         "Candidate-mode success requires an approved case escalation decision",
                     )
+            conclusion_candidate_id = None
+            if conclusion_candidate is not None:
+                conclusion_candidate_id = new_uuid7()
+                cursor.execute(
+                    """
+                    INSERT INTO invst_core.conclusion_candidate
+                        (conclusion_candidate_id, case_id, commit_id, activation_id,
+                         model_invocation_id, strategy_version_ref, repair_index,
+                         candidate_json, candidate_digest, state)
+                    VALUES (%s, %s, %s, %s, %s, %s, 0, %s, %s, 'VERIFIED')
+                    """,
+                    (
+                        conclusion_candidate_id,
+                        state["case_id"],
+                        state["current_commit_id"],
+                        activation_id,
+                        model_invocation_id,
+                        report.strategy_version_ref,
+                        Jsonb(dict(conclusion_candidate)),
+                        canonical_digest(conclusion_candidate),
+                    ),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO invst_core.conclusion_attempt
+                        (conclusion_attempt_id, conclusion_candidate_id, attempt_index,
+                         verifier_version, result, failure_codes, result_digest)
+                    VALUES (%s, %s, 1, 'conclusion-verifier.v1', 'VALID', %s, %s)
+                    """,
+                    (
+                        new_uuid7(),
+                        conclusion_candidate_id,
+                        Jsonb(list(proof.get("failure_codes", []))),
+                        canonical_digest(proof),
+                    ),
+                )
             proof_id = new_uuid7()
             cursor.execute(
                 """
                 INSERT INTO invst_core.conclusion_proof
                     (proof_id, case_id, commit_id, strategy_version_ref, valid,
                      failure_codes, observed_fact_ids, receipt_ids,
-                     proof_digest, verifier_version)
-                VALUES (%s, %s, %s, %s, true, %s, %s, %s, %s, 't002-v1')
+                     proof_digest, verifier_version, conclusion_candidate_id)
+                VALUES (%s, %s, %s, %s, true, %s, %s, %s, %s,
+                        'conclusion-verifier.v1', %s)
                 """,
                 (
                     proof_id,
@@ -1555,6 +2105,7 @@ class PostgresCanonicalRepository:
                     Jsonb([str(value) for value in proof["observed_fact_ids"]]),
                     Jsonb([str(value) for value in proof["receipt_ids"]]),
                     proof["proof_digest"],
+                    conclusion_candidate_id,
                 ),
             )
             effect_id = new_uuid7()
@@ -2281,6 +2832,20 @@ class PostgresCanonicalRepository:
                 "graph_digest": canonical_digest(normalized),
             }
 
+    def investigation_tree_at_commit(self, case_id: UUID, commit_id: UUID) -> Row:
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT tree_document FROM invst_core.investigation_tree_version
+                WHERE case_id = %s AND commit_id = %s
+                """,
+                (case_id, commit_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise KeyError(commit_id)
+            return dict(row["tree_document"])
+
     @staticmethod
     def _normalize_graph_sql(
         entities: Sequence[Mapping[str, Any]],
@@ -2390,6 +2955,285 @@ class PostgresCanonicalRepository:
             ),
         )
         return cursor.fetchone()
+
+    @classmethod
+    def _reserve_action_budgets_sql(
+        cls,
+        cursor: psycopg.Cursor[Row],
+        *,
+        state: Mapping[str, Any],
+        round_id: UUID,
+        action_id: UUID,
+        query_plan: Mapping[str, Any],
+        limits: Mapping[str, int] | None,
+    ) -> list[dict[str, Any]]:
+        if limits is None:
+            return []
+        normalized_limits = {str(key).lower(): int(value) for key, value in limits.items()}
+        estimated = query_plan["estimated_usage"]
+        resource_amounts = {
+            "CALLS": int(estimated["calls"]),
+            "ROWS": int(estimated["rows"]),
+            "BYTES": int(estimated["bytes"]),
+            "COST_UNITS": int(estimated["cost_units"]),
+        }
+        scopes = (
+            ("DEPLOYMENT", UUID(str(state["deployment_id"]))),
+            ("CASE", UUID(str(state["case_id"]))),
+            ("ROUND", round_id),
+            ("ACTION", action_id),
+        )
+        refs: list[dict[str, Any]] = []
+        for scope_type, scope_ref in scopes:
+            for resource, amount in resource_amounts.items():
+                if amount <= 0:
+                    continue
+                base_limit = normalized_limits.get(resource.lower())
+                limit = normalized_limits.get(
+                    f"{scope_type.lower()}_{resource.lower()}",
+                    base_limit * 1024
+                    if base_limit is not None and scope_type == "DEPLOYMENT"
+                    else base_limit,
+                )
+                if limit is None or limit <= 0:
+                    raise ValueError(f"missing finite {resource} budget for {scope_type}")
+                reservation_id = cls._reserve_budget_sql(
+                    cursor,
+                    scope_type=scope_type,
+                    scope_ref=scope_ref,
+                    resource=resource,
+                    limit=limit,
+                    amount=amount,
+                    effect_key=(
+                        f"query-action:{action_id}:{scope_type}:{scope_ref}:{resource}:reserve"
+                    ),
+                )
+                refs.append(
+                    {
+                        "scope_type": scope_type,
+                        "scope_ref": str(scope_ref),
+                        "resource": resource,
+                        "reservation_id": str(reservation_id),
+                        "amount": amount,
+                    }
+                )
+        base_action_limit = normalized_limits.get("actions")
+        if base_action_limit is None or base_action_limit <= 0:
+            raise ValueError("missing finite ACTIONS budget")
+        for scope_type, scope_ref in scopes[:3]:
+            action_limit = normalized_limits.get(
+                f"{scope_type.lower()}_actions",
+                base_action_limit * 1024
+                if scope_type == "DEPLOYMENT"
+                else base_action_limit,
+            )
+            reservation_id = cls._reserve_budget_sql(
+                cursor,
+                scope_type=scope_type,
+                scope_ref=scope_ref,
+                resource="ACTIONS",
+                limit=action_limit,
+                amount=1,
+                effect_key=f"query-action:{action_id}:{scope_type}:{scope_ref}:ACTIONS:reserve",
+            )
+            cls._settle_budget_sql(
+                cursor,
+                reservation_id=reservation_id,
+                actual=1,
+                effect_key=f"query-action:{action_id}:{scope_type}:{scope_ref}:ACTIONS:settle",
+            )
+        return refs
+
+    @classmethod
+    def _settle_activation_reservations_sql(
+        cls,
+        cursor: psycopg.Cursor[Row],
+        *,
+        activation: Mapping[str, Any],
+        actual_by_resource: Mapping[str, int],
+        outcome: str,
+    ) -> None:
+        reservations = activation["budget_json"].get("reservation_refs", [])
+        if not reservations:
+            raise RuntimeError("activation has no pre-execution token/wall-time reservations")
+        activation_id = UUID(str(activation["activation_id"]))
+        for reservation in reservations:
+            resource = str(reservation["resource"])
+            cls._settle_budget_sql(
+                cursor,
+                reservation_id=UUID(str(reservation["reservation_id"])),
+                actual=int(actual_by_resource[resource]),
+                effect_key=(
+                    f"activation:{activation_id}:{reservation['scope_type']}:"
+                    f"{resource}:{outcome}"
+                ),
+            )
+
+    @staticmethod
+    def _reserve_budget_sql(
+        cursor: psycopg.Cursor[Row],
+        *,
+        scope_type: str,
+        scope_ref: UUID,
+        resource: str,
+        limit: int,
+        amount: int,
+        effect_key: str,
+    ) -> UUID:
+        account_id = new_uuid7()
+        cursor.execute(
+            """
+            INSERT INTO invst_query.budget_account
+                (account_id, scope_type, scope_ref, resource, limit_amount)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (scope_type, scope_ref, resource) DO NOTHING
+            """,
+            (account_id, scope_type, scope_ref, resource, limit),
+        )
+        cursor.execute(
+            """
+            SELECT * FROM invst_query.budget_account
+            WHERE scope_type = %s AND scope_ref = %s AND resource = %s
+            FOR UPDATE
+            """,
+            (scope_type, scope_ref, resource),
+        )
+        account = cursor.fetchone()
+        if int(account["limit_amount"]) != limit:
+            raise ValueError("existing budget account has a different finite limit")
+        cursor.execute(
+            """
+            SELECT reservation_id, amount
+            FROM invst_query.budget_reservation
+            WHERE effect_key = %s
+            """,
+            (effect_key,),
+        )
+        existing = cursor.fetchone()
+        if existing is not None:
+            if int(existing["amount"]) != amount:
+                raise ValueError("budget effect key reused with a different amount")
+            return UUID(str(existing["reservation_id"]))
+        reserved_after = int(account["reserved_amount"]) + amount
+        consumed_after = int(account["consumed_amount"])
+        if reserved_after + consumed_after > int(account["limit_amount"]):
+            raise DomainFailure(
+                ErrorScope.ACTION_LOCAL,
+                "BUDGET_EXCEEDED",
+                f"{scope_type} {resource} budget is exhausted",
+            )
+        reservation_id = new_uuid7()
+        cursor.execute(
+            """
+            INSERT INTO invst_query.budget_reservation
+                (reservation_id, account_id, effect_key, amount, state)
+            VALUES (%s, %s, %s, %s, 'ACTIVE')
+            """,
+            (reservation_id, account["account_id"], effect_key, amount),
+        )
+        cursor.execute(
+            "UPDATE invst_query.budget_account SET reserved_amount = %s WHERE account_id = %s",
+            (reserved_after, account["account_id"]),
+        )
+        cursor.execute(
+            """
+            INSERT INTO invst_query.budget_ledger_entry
+                (ledger_entry_id, account_id, reservation_id, effect_key, kind,
+                 amount, reserved_after, consumed_after)
+            VALUES (%s, %s, %s, %s, 'RESERVE', %s, %s, %s)
+            """,
+            (
+                new_uuid7(),
+                account["account_id"],
+                reservation_id,
+                effect_key,
+                amount,
+                reserved_after,
+                consumed_after,
+            ),
+        )
+        return reservation_id
+
+    @staticmethod
+    def _settle_budget_sql(
+        cursor: psycopg.Cursor[Row],
+        *,
+        reservation_id: UUID,
+        actual: int,
+        effect_key: str,
+    ) -> None:
+        cursor.execute(
+            "SELECT * FROM invst_query.budget_reservation WHERE reservation_id = %s FOR UPDATE",
+            (reservation_id,),
+        )
+        reservation = cursor.fetchone()
+        if reservation["state"] == "SETTLED":
+            return
+        cursor.execute(
+            "SELECT * FROM invst_query.budget_account WHERE account_id = %s FOR UPDATE",
+            (reservation["account_id"],),
+        )
+        account = cursor.fetchone()
+        reserved_after = int(account["reserved_amount"]) - int(reservation["amount"])
+        consumed_after = int(account["consumed_amount"]) + actual
+        if reserved_after + consumed_after > int(account["limit_amount"]):
+            raise DomainFailure(
+                ErrorScope.ACTION_LOCAL,
+                "BUDGET_EXCEEDED",
+                f"{account['scope_type']} {account['resource']} budget is exhausted",
+            )
+        cursor.execute(
+            """
+            UPDATE invst_query.budget_account
+            SET reserved_amount = %s, consumed_amount = %s WHERE account_id = %s
+            """,
+            (reserved_after, consumed_after, account["account_id"]),
+        )
+        cursor.execute(
+            """
+            UPDATE invst_query.budget_reservation
+            SET state = 'SETTLED', settlement_effect_key = %s,
+                actual_amount = %s, settled_at = now()
+            WHERE reservation_id = %s
+            """,
+            (effect_key, actual, reservation_id),
+        )
+        cursor.execute(
+            """
+            INSERT INTO invst_query.budget_ledger_entry
+                (ledger_entry_id, account_id, reservation_id, effect_key, kind,
+                 amount, reserved_after, consumed_after)
+            VALUES (%s, %s, %s, %s, 'CONSUME', %s, %s, %s)
+            """,
+            (
+                new_uuid7(),
+                account["account_id"],
+                reservation_id,
+                effect_key,
+                actual,
+                reserved_after,
+                consumed_after,
+            ),
+        )
+        released = int(reservation["amount"]) - actual
+        if released > 0:
+            cursor.execute(
+                """
+                INSERT INTO invst_query.budget_ledger_entry
+                    (ledger_entry_id, account_id, reservation_id, effect_key, kind,
+                     amount, reserved_after, consumed_after)
+                VALUES (%s, %s, %s, %s, 'RELEASE', %s, %s, %s)
+                """,
+                (
+                    new_uuid7(),
+                    account["account_id"],
+                    reservation_id,
+                    f"{effect_key}:release",
+                    released,
+                    reserved_after,
+                    consumed_after,
+                ),
+            )
 
     def _insert_sop_decision_sql(
         self,

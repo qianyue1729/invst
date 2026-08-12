@@ -1,0 +1,330 @@
+{
+  "$defs": {
+    "CompletedInvestigationRound": {
+      "additionalProperties": false,
+      "properties": {
+        "admitted_fact_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Admitted Fact Refs",
+          "type": "array"
+        },
+        "receipt_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Receipt Refs",
+          "type": "array"
+        },
+        "round_id": {
+          "format": "uuid",
+          "title": "Round Id",
+          "type": "string"
+        },
+        "round_no": {
+          "exclusiveMinimum": 0,
+          "title": "Round No",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "round_id",
+        "round_no"
+      ],
+      "title": "CompletedInvestigationRound",
+      "type": "object"
+    },
+    "InvestigationBranch": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_ref": {
+          "format": "uuid",
+          "title": "Branch Ref",
+          "type": "string"
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "gap_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Gap Refs",
+          "type": "array"
+        },
+        "hypothesis_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Hypothesis Refs",
+          "type": "array"
+        },
+        "label": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "parent_branch_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Branch Ref"
+        },
+        "reason": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "EXHAUSTED",
+            "BLOCKED",
+            "EXCLUDED",
+            "COMPLETE"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch_ref",
+        "label",
+        "status",
+        "reason"
+      ],
+      "title": "InvestigationBranch",
+      "type": "object"
+    },
+    "InvestigationGap": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "gap_ref": {
+          "format": "uuid",
+          "title": "Gap Ref",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "OPEN",
+            "PLANNED",
+            "FILLED",
+            "EXHAUSTED",
+            "BLOCKED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gap_ref",
+        "description",
+        "status"
+      ],
+      "title": "InvestigationGap",
+      "type": "object"
+    },
+    "InvestigationHypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "hypothesis_ref": {
+          "format": "uuid",
+          "title": "Hypothesis Ref",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "SUPPORTED",
+            "REJECTED",
+            "SUPERSEDED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "suggested_gap_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggested Gap Ref"
+        },
+        "supporting_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Supporting Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "hypothesis_ref",
+        "statement",
+        "status"
+      ],
+      "title": "InvestigationHypothesis",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "active_frontier_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Active Frontier Refs",
+      "type": "array"
+    },
+    "branches": {
+      "items": {
+        "$ref": "#/$defs/InvestigationBranch"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Branches",
+      "type": "array"
+    },
+    "completed_rounds": {
+      "items": {
+        "$ref": "#/$defs/CompletedInvestigationRound"
+      },
+      "maxItems": 1000,
+      "title": "Completed Rounds",
+      "type": "array"
+    },
+    "conclusion_ready": {
+      "title": "Conclusion Ready",
+      "type": "boolean"
+    },
+    "contract_version": {
+      "const": "investigation-tree.v1",
+      "default": "investigation-tree.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "external_claim_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "External Claim Refs",
+      "type": "array"
+    },
+    "gaps": {
+      "items": {
+        "$ref": "#/$defs/InvestigationGap"
+      },
+      "maxItems": 1000,
+      "title": "Gaps",
+      "type": "array"
+    },
+    "hypotheses": {
+      "items": {
+        "$ref": "#/$defs/InvestigationHypothesis"
+      },
+      "maxItems": 1000,
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "initial_entity_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Initial Entity Refs",
+      "type": "array"
+    },
+    "objective": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Objective",
+      "type": "string"
+    },
+    "pruned_branch_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Pruned Branch Refs",
+      "type": "array"
+    },
+    "root_branch_ref": {
+      "format": "uuid",
+      "title": "Root Branch Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "objective",
+    "initial_entity_refs",
+    "root_branch_ref",
+    "branches",
+    "conclusion_ready"
+  ],
+  "title": "InvestigationTreeDocument",
+  "type": "object"
+}

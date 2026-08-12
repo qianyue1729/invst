@@ -1,9 +1,7 @@
 """The first valid receipt wins while every real call remains accounted."""
 
-import os
 
 import psycopg
-import pytest
 
 from invst.adapters.postgres import (
     MemoryCanonicalRepository,
@@ -53,11 +51,10 @@ def test_late_success_is_audited_but_cannot_replace_canonical_receipt() -> None:
     assert repository.count("invst_agent.wakeup_event") == 2  # CASE_STARTED + one barrier
 
 
-def test_postgres_late_success_cannot_replace_canonical_receipt_when_configured() -> None:
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    with psycopg.connect(dsn, autocommit=True) as connection:
+def test_postgres_late_success_cannot_replace_canonical_receipt_when_configured(
+    postgres_dsn: str,
+) -> None:
+    with psycopg.connect(postgres_dsn, autocommit=True) as connection:
         schemas = (
             "invst_projection",
             "invst_query",
@@ -68,8 +65,8 @@ def test_postgres_late_success_cannot_replace_canonical_receipt_when_configured(
         )
         for schema in schemas:
             connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    apply_migrations(dsn)
-    repository = PostgresCanonicalRepository(dsn, lease_seconds=0)
+    apply_migrations(postgres_dsn)
+    repository = PostgresCanonicalRepository(postgres_dsn, lease_seconds=0)
     system = create_test_system(repository)
     system.supervisor.start_alert_tracing(start_request(system))
     system.scheduler.run_next_activation()

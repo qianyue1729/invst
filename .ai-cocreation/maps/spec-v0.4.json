@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0",
+  "artifact": "spec",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.4",
+  "branches": [
+    {
+      "label": "目标与成功",
+      "status": "confirmed",
+      "children": [
+        {"label": "从结构化开源数据集告警启动独立 Case", "status": "confirmed", "children": []},
+        {"label": "真实模型现场驱动调查而非播放既有结果", "status": "confirmed", "children": []},
+        {"label": "证据资格与终态继续由确定性系统验证", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "用户入口与路由",
+      "status": "confirmed",
+      "children": [
+        {"label": "前端告警队列列出结构化告警", "status": "confirmed", "children": []},
+        {"label": "显式开始调查或重新评测才创建 Case", "status": "confirmed", "children": []},
+        {"label": "P0 不以聊天文本启动调查", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "模型驱动调查",
+      "status": "confirmed",
+      "children": [
+        {"label": "模型选择前沿并提出平台无关 Intent", "status": "confirmed", "children": []},
+        {"label": "模型审阅新 Receipt 并提交候选观察与假设", "status": "confirmed", "children": []},
+        {"label": "模型从规范树图选链并请求结论", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "动态过程展示",
+      "status": "confirmed",
+      "children": [
+        {"label": "终态前流式展示 Activation Round Query Receipt Wakeup", "status": "confirmed", "children": []},
+        {"label": "调查树与证据图随规范 commit 更新", "status": "confirmed", "children": []},
+        {"label": "断线与投影滞后显示真实等待或错误", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "评测有效性",
+      "status": "confirmed",
+      "children": [
+        {"label": "同告警每次评测拥有独立 run 与 case_id", "status": "confirmed", "children": []},
+        {"label": "无真实模型调用则评测失败关闭", "status": "confirmed", "children": []},
+        {"label": "隐藏真值不得进入模型上下文", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "范围与安全",
+      "status": "confirmed",
+      "children": [
+        {"label": "Provider 告警决定目标 时间窗 实体和数据源范围", "status": "confirmed", "children": []},
+        {"label": "模型不拥有查询执行 事实准入 预算 提交或终态", "status": "confirmed", "children": []},
+        {"label": "离线模型与历史回放不得计入能力指标", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "实现默认值",
+      "status": "deferred",
+      "children": [
+        {"label": "provider 模型 采样参数与重复次数在 IMPL 配置", "status": "deferred", "children": []}
+      ]
+    }
+  ]
+}

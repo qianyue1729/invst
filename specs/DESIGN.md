@@ -1,17 +1,17 @@
 ---
 title: 通用第三方告警溯源系统设计
 artifact: DESIGN
-version: "0.3"
-status: approved-for-implementation
-date: 2026-08-10
-spec: SPEC.md v0.3
-decision_baseline: D-001..D-058 effective revisions
+version: "0.4"
+status: draft
+date: 2026-08-12
+spec: SPEC.md v0.4
+decision_baseline: D-001..D-061 effective revisions
 supersedes: specs/mvp-single-source-loop/DESIGN.md
 ---
 
 # DESIGN：通用第三方告警溯源
 
-本设计实现 [SPEC.md](SPEC.md) v0.3。它固定结构、职责、状态、数据边界和故障语义；具体 Prompt、Skill、Tool、Schema、配置与任务切片位于 [IMPL.md](IMPL.md) 及其实现包。
+本设计实现 [SPEC.md](SPEC.md) v0.4。它固定结构、职责、状态、数据边界和故障语义；具体 Prompt、Skill、Tool、Schema、配置与任务切片位于 [IMPL.md](IMPL.md) 及其实现包。
 
 ## Design Drivers / 设计驱动
 
@@ -23,6 +23,8 @@ supersedes: specs/mvp-single-source-loop/DESIGN.md
 6. **失败范围不能无限扩散**：超时、动作错误、能力错误、案件阻塞和一致性故障分别处理（AC-04、AC-08、AC-13）。
 7. **首版主动接受部分简单化**：模型直接规范化、候选内容原地覆盖、一名审核人和部署内全局资产加载都是已接受权衡，文档必须显式保留其风险。
 8. **作为主 Agent 的可恢复子能力**：Main Agent 只异步委派和观察；每个案件的 SubAgent 跨事件恢复，但不能要求常驻模型轮询（FR-20、FR-21、AC-14、AC-15）。
+9. **Provider 固定数据，不固定答案**：开源数据集 Provider 固定告警、数据版本、查询能力和授权范围；模型必须依据当前树图现场提出 Intent，Provider 不向模型暴露策划好的轮次、预期路径或隐藏真值（FR-22、FR-23、NFR-13、AC-16、AC-17）。
+10. **动态展示必须来自规范事件**：工作台只展示当前运行真实产生的状态变更和精确 commit 快照，断线可以恢复但不能合成进度（FR-24、NFR-14、AC-18）。
 
 ## Key Design Decisions / 关键设计决策
 
@@ -232,6 +234,29 @@ Gateway 综合三层状态生成 `allowed_actions`。SubAgent 通过结构化 `S
 
 `AutonomyPolicyVersion` 固定模型可选择的语义动作、单次激活的步骤/Token/Tool 预算、允许加载的 phase contracts 和人工 Gate。案件创建时固定该版本直到终态。未来模型升级通过发布新策略版本扩大自治范围，并先通过语义回归、提示注入、恢复、预算和成本评测；ObservedFact 资格、第三方只读、原始数据隔离、审批和 ConclusionVerifier 不随自治策略放宽。
 
+### ADR-18：Provider 基线驱动的评测入口与证据查询
+
+开源数据集 `ProviderBaselineVersion` 同时定义两个只读能力面，但调用者不同：
+
+1. **告警目录面**：后端 Workbench Facade 可以列出和读取不可变 `ProviderAlertDescriptor`，供前端展示告警来源、ExternalClaim、时间窗、初始实体、允许的数据源范围和数据集版本；前端不直连 Provider。
+2. **证据查询面**：只有 QueryWorker 可以执行由确定性 intent-to-query compiler 生成的冻结 QueryPlan。查询必须绑定当前 Case 固定的告警、Provider baseline、时间窗、实体锚点、能力和预算；模型与前端都不能提交 Provider 参数。
+
+固定数据集允许重复读取同一底层记录，但不得向模型提供策划好的 evidence round、预期主路径、关系答案或隐藏真值。模型在每次 `PLANNING` 中只能依据当前规范树图选择证据缺口并提出平台无关 Intent；新 Receipt 经审阅和原子树图提交后，下一次 Activation 才能看到新增规范事实。
+
+隐藏真值属于独立的 Post-run Evaluation Plane。它只在运行终态或明确失败后读取冻结报告、轨迹和数据集评分材料，生成评测结果；对 Workbench、AlertTracing、Gateway、compiler、Worker 和 Provider 查询结果全部不可达。
+
+### ADR-19：独立评测运行与真实模型失败关闭
+
+每次“开始调查/重新评测”创建新的 `EvaluationRun`、Case、AgentDispatch 和 SubAgent thread，即使选择同一 Provider 告警也不复用已有 Case。`EvaluationRun` 固定 Provider baseline、告警版本、模型 provider/ID、Prompt bundle、AutonomyPolicy、资产/能力版本、预算和采样配置，并记录是否满足能力评测资格。
+
+能力评测模式必须加载 provider-backed 真实模型；`OfflineDemoChatModel` 只属于合同回归 profile。真实模型配置缺失、首次有效模型调用未发生或 provider 错误耗尽时，运行标记为 `INVALID` 或 `FAILED`，不得以离线模型、旧报告或确定性路径生成器替代。Case 的业务失败状态与评测有效性分开，避免把基础设施错误计为模型调查结论。
+
+### ADR-20：规范事件流驱动的调查工作台
+
+Workbench Facade 对前端提供三个读/启动能力域：Provider 告警目录、显式创建 EvaluationRun、按 Case 读取事件流与精确版本快照。前端信息架构为“告警队列 → 告警详情/开始调查 → 实时调查工作台”，而不是通用聊天。
+
+规范状态变化通过可恢复的 `CaseEvent` 序列暴露：Case 创建、Activation、SOPDecision、Round、QueryAction/Attempt、Receipt、Wakeup、证据审阅、tree/graph commit、ConclusionAttempt、报告与错误。事件只包含脱敏引用和版本；调查树、证据图与报告正文按事件携带的精确 `commit_id/state_version` 读取。断线重连从最后事件游标续传并以快照校正；无事件时 UI 显示真实等待，绝不预生成下一步骤。
+
 ## Responsibility Boundaries / 职责与边界
 
 | 组件 | 拥有 | 不拥有 |
@@ -253,6 +278,11 @@ Gateway 综合三层状态生成 `allowed_actions`。SubAgent 通过结构化 `S
 | Object store + KMS | 原始对象密文与密钥封装 | 案件语义、审批权 |
 | Governance service | 审批、晋升、撤销、Hold、授权原始读取 | 自动语义推理 |
 | PostgreSQL state machine | Case/SOP/执行对象规范状态、合法机械迁移和单写租约 | 语义前沿选择 |
+| Workbench Facade | Provider 告警目录、显式创建评测运行、Case 事件流和精确版本读模型 | Provider 证据查询、模型选路、案件事实写入 |
+| Dataset Provider catalog | 版本化结构化告警与每条告警的授权调查范围 | Case 创建、调查路径、隐藏真值评分 |
+| Dataset Provider query | 在冻结 QueryPlan 与授权范围内执行只读数据检索 | 接受模型/前端自由参数、决定下一前沿或事实资格 |
+| Post-run Evaluation Plane | 用隐藏真值和运行轨迹评分终态结果与调查效率 | 向运行中模型、Gateway、compiler 或 Provider 查询泄漏答案 |
+| 调查工作台前端 | 告警选择、显式启动、真实事件和树图版本展示 | 直连 Provider、合成进度、提交查询或改变案件范围 |
 
 ## Main Flow and States / 主流程与状态
 
@@ -260,7 +290,8 @@ Gateway 综合三层状态生成 `allowed_actions`。SubAgent 通过结构化 `S
 
 ```mermaid
 flowchart TD
-  M[Main Agent start_alert_tracing] --> D[AgentDispatch + Case]
+  CAT[Workbench reads Provider alert catalog] --> S[User selects alert and starts evaluation]
+  S --> D[EvaluationRun + AgentDispatch + Case]
   D --> A[activate AlertTracing SubAgent]
   A --> G[Gateway returns phase + allowed_actions]
   G -->|ADAPTING| CA[adaptation decision]
@@ -271,8 +302,8 @@ flowchart TD
   W --> B{durable barrier}
   B -->|all terminal event| A
   G -->|REVIEWING| ER[review + submit candidates]
-  ER --> C[admission + atomic round commit]
-  C --> A
+  ER --> COMMIT[admission + atomic round commit]
+  COMMIT --> A
   G -->|CONCLUDING| CC[select candidate paths]
   CC --> V[ConclusionVerifier]
   V -->|repairable| A
@@ -280,7 +311,14 @@ flowchart TD
   V -->|candidate approval needed| H[Interrupt + WAITING_HUMAN]
   V -->|approved success or no proof| T[canonical terminal + report]
   H -->|approval event| A
+  D -. canonical events .-> UI[Live investigation workbench]
+  A -. activation events .-> UI
+  W -. Action Attempt Receipt .-> UI
+  COMMIT -. tree/graph commit .-> UI
+  T --> E[Post-run hidden-truth evaluation]
 ```
+
+其中 QueryAction 的来源必须是 `模型 Intent → 确定性编译 → 冻结 QueryPlan`；Provider 只接受 QueryWorker 提交的 QueryPlan。图中的 `CAT` 代表 Provider baseline 的 catalog 能力；运行中的证据查询走独立的 query 能力面。
 
 ### Case 状态
 
@@ -369,6 +407,11 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | `ProjectionOutbox` | commit_id、投影状态、重试 | 追加与状态更新 |
 | `WakeupEvent` | 外部终态、审批或恢复事件及去重键 | 持久化、至少一次消费、按版本去重 |
 | `RawObjectTombstone` | 摘要、删除时间、依据、Hold 结果 | 删除后保留 |
+| `ProviderBaselineVersion` | 数据集版本、catalog/query 能力、授权范围语义与隐藏评分材料引用 | 部署时冻结；运行固定 |
+| `ProviderAlertDescriptor` | 告警引用、ExternalClaim、时间窗、初始实体和允许的数据源范围 | Provider catalog 不可变对象；创建 Case 的唯一输入来源 |
+| `EvaluationRun` | alert/case 映射、模型/Prompt/策略/预算配置、运行资格和评分状态 | 每次启动新建；配置不可变，状态单向 |
+| `CaseEvent` | Case 规范对象变化的脱敏引用、state_version、commit_id 和顺序游标 | 追加或由 Outbox 可重建；供 UI 恢复展示 |
+| `PostRunEvaluation` | 隐藏真值评分、效率/预算指标、有效性和运行引用 | 终态后生成；不得反向进入 Case |
 
 详细字段和约束在 [IMPL-persistence.md](IMPL-persistence.md) 中锁定。
 
@@ -383,6 +426,9 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | `CAPABILITY_SCOPED` | Tool 权限失效、Schema 漂移 | 阻塞依赖能力的分支；可触发接入 Skill；其他能力继续 |
 | `CASE_SCOPED` | 关键输入缺失、必需证据的所有能力不可用 | 案件 `BLOCKED`，保留已提交事实 |
 | `SYSTEM_CONSISTENCY` | 树图提交、预算账本或持久化不一致 | 本轮回滚，不提交部分事实，停止案件推进 |
+| `EVALUATION_INVALID` | 真实模型未配置、零有效模型调用、配置摘要漂移、隐藏真值泄漏检测失败 | 评测运行失败关闭且不计能力指标；不回退离线模型或旧报告 |
+| `CATALOG_STALE` | 告警引用不存在、Provider baseline 版本变化或授权范围摘要不匹配 | 拒绝创建 Case，刷新目录后重新显式启动 |
+| `EVENT_STREAM_GAP` | UI 游标过期、事件缺口或精确 commit 快照暂不可用 | 停止增量渲染，显示数据更新中并以规范快照恢复；不合成事件 |
 
 ### 安全不变量
 
@@ -399,6 +445,10 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 11. 候选模式没有人工 CaseEscalationDecision 时，外部升级不得执行。
 12. 资产批准摘要与当前工作副本摘要不一致时不得晋升。
 13. 自动关闭告警始终禁用。
+14. 前端和模型永远不能直接调用 Provider query；只有 QueryWorker 可以执行冻结 QueryPlan。
+15. Provider catalog/query 返回不得包含预期路径、策划轮次或隐藏真值字段。
+16. provider-backed 能力评测失败不得自动降级为离线协议模型。
+17. UI 中每个运行步骤必须能回到当前 EvaluationRun/Case 的规范事件或精确版本快照。
 
 ### 恢复策略
 
@@ -410,6 +460,9 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 - 对象存储暂时不可用：Attempt 不得标记为规范成功，按错误范围重试或阻塞。
 - KMS 暂时不可用：仅阻塞需要解密的证据审阅；已经规范化并提交的事实可继续用于读图和验链。
 - 一致性校验失败：冻结本轮，保留诊断信息，不自动“修复”规范事实。
+- Provider catalog 版本变化：未创建的启动请求以 `CATALOG_STALE` 拒绝；已创建 EvaluationRun 继续固定旧 baseline，除非其数据已不可恢复，此时案件按范围阻塞且评测标为无效。
+- 模型 provider 不可用：按既有有界 retry/wakeup 处理；耗尽后不加载 OfflineDemoChatModel，评测失败关闭。
+- UI 事件流中断：用最后游标重连；若游标不可续传，则读取 Case 当前精确版本快照并明确标记已跳过的展示区间。
 
 ## Observability and Rollout / 可观测与落地
 
@@ -427,17 +480,22 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 - 图投影：按 commit 滞后、fallback 次数、重建进度；
 - 治理：案件批准率、资产晋升率、`STALE_REVIEW`、撤销后活动案件数、原始读取与拒绝；
 - 安全：越权 Tool 请求、非只读计划拒绝、提示注入评测失败、KMS 错误。
+- Provider 基线：catalog 版本、告警数、范围摘要、QueryPlan 范围拒绝、隐藏字段泄漏检测；
+- 能力评测：独立运行数、有效/无效原因、真实模型调用数、模型/Prompt/策略配置摘要、前沿选择差异、证据精度/召回、路径资格、预算与终态；
+- 工作台：事件端到端延迟、重连次数、游标缺口、快照校正、树图 commit 可见延迟和合成事件数（必须为 0）。
 
 日志不得包含原始正文、明文密钥、对象 URL、凭据或未经脱敏的敏感字段。
 
 ### 首版落地顺序
 
-1. **Agent-owned loop 纵切**：用一个受控只读数据源跑通 Main Agent 异步委派、SubAgent 有界激活、Gateway 合法动作、告警、Intent、查询、原始保存、规范化、入图、结论和报告。
+1. **Provider-driven evaluation 纵切**：用一个受控开源数据集 Provider 跑通 catalog 告警目录、显式独立 EvaluationRun、provider-backed SubAgent 有界激活、Intent 编译、动态只读查询、Receipt、规范化、入图、结论、事件流和工作台。
 2. **预算与恢复**：加入原子预留、异步动作、至少一次 Attempt、Wakeup、写租约、Checkpoint 重放和故障注入。
 3. **未知平台接入**：加入 capability-adaptation、候选工作副本和 Intent 编译反馈。
 4. **人工治理**：加入 Interrupt、两个决定、资产冻结、全局加载和前向撤销。
 5. **投影与数据保护**：加入 Neo4j、Outbox、精确 commit fallback、KMS、留存和删除。
 6. **上线 Gate**：端到端验收、提示注入、权限、预算、恢复和原始访问审计全部通过。
+
+旧的 `dataset_round → curated frontier` 演示适配只保留在 offline 合同回归 profile，不得成为 provider-backed 能力评测或工作台默认路径。迁移首先并行保留旧 CI fixture，待新 Provider query contract 的能力评测通过后再从默认启动配置移除旧入口。
 
 不做旧系统数据迁移假设；如果现有 MVP 数据需要保留，应作为独立迁移任务，不允许直接复用旧表语义。
 
@@ -461,6 +519,9 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | NFR-10 | ADR-10 | AC-06 |
 | NFR-11 | Observability | 全部 AC 的诊断要求 |
 | NFR-12 | ADR-17 | AC-14、AC-15 与自治策略回归 |
+| FR-22、FR-25 | ADR-18、ADR-20 | AC-16、AC-19 |
+| FR-23、NFR-13 | ADR-18、ADR-19 | AC-16、AC-17 |
+| FR-24、NFR-14 | ADR-20 | AC-18 |
 
 ## Implementation Handoff / 实现交接
 
@@ -485,60 +546,56 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | 外部告警升级适配器 | 可替换；不得拥有自动关闭能力 |
 | 预算、重试、租约、超时、留存 | 环境配置；启动时校验，不允许缺省为无限 |
 | AutonomyPolicy 内容 | 版本化配置；只能扩大语义选择，不得改变事实、安全或治理不变量 |
+| Provider catalog/query API | 可替换协议；必须保持告警描述不可变、范围固定、QueryWorker-only 和无隐藏真值泄漏 |
+| Workbench 事件传输 | 可选择 SSE、WebSocket 或等价机制；必须支持游标恢复、精确版本快照和零合成事件 |
+| 能力评测模型与采样 | 部署配置；必须 provider-backed、记录摘要、失败关闭并与 offline regression 分开 |
 
 ### 非阻塞实现默认值
 
 - 首个切片使用一个受控、可模拟的只读 MCP 数据源。
 - 精确数值由 `settings` Schema 和测试环境配置锁定，不在 DESIGN 中硬编码。
 - Python 是 Deep Agents/LangGraph 首版实现语言；如果仓库后续选择其他官方支持运行时，必须重开 IMPL，不改本 DESIGN 的职责和安全边界。
+- 告警目录分页大小、事件批量与心跳间隔、默认模型采样参数和重复次数在 IMPL 中锁定，不改变本设计的 Provider/模型/确定性系统分权。
 
 ## Convergence Map / 收敛图
 
 ```mermaid
 mindmap
-  root((通用第三方告警溯源 · DESIGN v0.3))
-    ✅ Agent 架构
-      ✅ Main Agent 异步委派 AlertTracing SubAgent
-      ✅ SubAgent 拥有语义 SOP loop 与有界激活
-      ✅ 四个 Skill 保留为规范 phase contracts
-      ✅ PostgreSQL 状态与树图是唯一案件事实源
-    ✅ 状态约束
-      ✅ Case、SOP phase 与执行对象分层持久化
-      ✅ Agent 选择语义动作，机械事件确定性推进
-      ✅ Gateway 动态投影 allowed_actions 与最小 Tool
-      ✅ 单案件单写租约加版本和幂等校验
-    ✅ 执行模型
-      ✅ 轮次规划、异步 QueryAction、终态屏障、原子提交
-      ✅ PostgreSQL 动作队列加进程内 Worker
-      ✅ 至少一次只读执行和不可变 QueryAttempt 回执
-    ✅ 查询控制
-      ✅ 平台无关 InvestigationIntent
-      ✅ intent-to-query MCP 编译为冻结 QueryPlan
-      ✅ 分层预算在创建动作时原子预留
-    ✅ 事实与结论
-      ✅ evidence-review 直接规范化并绑定原始字段
-      ✅ 硬校验通过的 NormalizedObservation 进入 ObservedFact
-      ✅ case-conclusion 选链，ConclusionVerifier 确定性验链
-    ✅ 持久化
-      ✅ PostgreSQL 保存规范状态、树图、版本与审计
-      ✅ Neo4j 是按 commit_id 读取的可重建投影
-      ✅ 对象存储保存 KMS 信封加密的不可变原始响应
-    ✅ 权限与治理
-      ✅ Supervisor、Gateway 与四个后端 Plane 分权
-      ✅ Main Agent 只启动、查询和读取报告
-      ✅ SubAgent 无后端直连、Shell、通用 MCP 和治理权
-      ✅ 一次 Interrupt 提交两个独立人工决定
-      ✅ 候选工作副本可原地覆盖且不保留候选历史
-      ✅ 批准后冻结版本并供后续案件全局加载
-      ✅ 撤销只阻止新案件，活动案件保持版本固定
-    ⏸ 实现期替换点
-      ⏸ 精确包版本、异步承载、模型、配额与留存由 IMPL 锁定
-      ⏸ 版本化 AutonomyPolicy 经评测扩大模型自治
+  root((通用第三方告警溯源 · DESIGN v0.4))
+    ✅ Provider 基线
+      ✅ Catalog 提供版本化结构化告警
+      ✅ Query 只接受冻结且范围化的 QueryPlan
+      ✅ 固定数据不固定轮次 路径或答案
+    ✅ 职责与权力
+      ✅ 前端只经 Workbench Facade 访问后端
+      ✅ 模型只提交平台无关 Intent 和候选语义
+      ✅ 只有 QueryWorker 调用 Provider query
+      ✅ 确定性系统拥有编译 准入 提交与终态
+    ✅ 独立模型评测
+      ✅ 每次启动新 EvaluationRun Case 和 SubAgent thread
+      ✅ 运行固定模型 Prompt 策略 Provider 与预算版本
+      ✅ 真实模型失败关闭且不降级 offline
+    ✅ 模型驱动闭环
+      ✅ 当前树图驱动模型选择前沿与 Intent
+      ✅ Provider 查询形成新 Receipt
+      ✅ Receipt 审阅和原子 commit 驱动下一 Activation
+      ✅ ConclusionVerifier 允许后才形成结论
+    ✅ 真实动态工作台
+      ✅ 规范 CaseEvent 展示 Activation Round Query Receipt
+      ✅ 树图和报告按精确 commit 快照读取
+      ✅ 断线按游标恢复且合成事件数为零
+    ✅ 无泄漏评分
+      ✅ 隐藏真值只在 Post-run Evaluation Plane
+      ✅ 模型 Gateway compiler 与 Provider query 不可读取真值
+      ✅ offline 回归与 provider 能力指标完全分开
+    ⏸ 实现开放项
+      ⏸ Catalog Query 与事件传输协议在 IMPL 锁定
+      ⏸ 采样参数 重复次数 心跳与分页为可替换默认
 ```
 
 ## Document Gate / 文档门
 
-- 所有 SPEC 需求均有结构落点和验收追踪。
-- Main/SubAgent、Agent-owned loop、Gateway、Skill phase、Tool 权限、分层状态、事务、事实语义、失败范围和人工治理边界已确认。
-- 剩余事项均为 IMPL 中的具体合同或部署默认值，不改变产品行为。
-- 状态：`approved-for-implementation`。
+- SPEC v0.4 的 Provider 目录、模型驱动闭环、独立评测、动态展示和失败关闭均有结构落点。
+- D-061 已确认 Workbench、Provider catalog/query、模型、QueryWorker、确定性系统和隐藏评分面的权力边界。
+- 剩余事项仅为 Catalog/Query/事件协议与可逆配置默认值，不改变产品行为或安全边界。
+- 候选状态：`draft`；等待用户确认本收敛图后更新为 `approved-for-implementation` 并进入 IMPL v0.4。

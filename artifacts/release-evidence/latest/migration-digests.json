@@ -18,5 +18,9 @@
   {
     "path": "migrations/0005_t007_raw_lifecycle.sql",
     "sha256": "e1435e487813784ce8677ffea772c8056ba9e6ffe3a0c71fd5672c79008f7d5f"
+  },
+  {
+    "path": "migrations/0006_t013_canonical_investigation.sql",
+    "sha256": "c01dfb10aafb3dc4594a4802f3f5852c14ada1266abdc99901b8931128a66836"
   }
 ]

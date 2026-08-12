@@ -3,7 +3,7 @@
   "files": [
     {
       "file": "gate-report-copy.json",
-      "sha256": "662e3092c6ef090ca28d9ac31e072895f405ec47afcfebc919d1efdc7c86230d"
+      "sha256": "f1f6eae60183ebff02d4a031a85b328e21a1db6442b62b429622b64b5937bb05"
     },
     {
       "file": "human-gates.json",
@@ -11,7 +11,7 @@
     },
     {
       "file": "migration-digests.json",
-      "sha256": "d952f95d2b09a54bc63bdd6daa78efdf839ac56105cdb9e07680e7508fd6b17a"
+      "sha256": "c86d5f39baa46427b349005116b05cd8ff75f49c34e8bd53573ff8b9e24b2cdb"
     },
     {
       "file": "prompt-bundle.json",
@@ -23,9 +23,9 @@
     },
     {
       "file": "schema-digests.json",
-      "sha256": "87e3ed27eab946eb452247b8792e77d2bfd6e479e513bcd3d4d8a0ba9096e0d4"
+      "sha256": "7430292fee31c746b929089cf6713917c4d35f49e836ffeafb377c7a572cdf7a"
     }
   ],
-  "manifest_digest": "74ec3a5f5b68133be961b3e5e6d5e560123b7ef796f85d31ec9f790e0684113e",
+  "manifest_digest": "4c716eb0a8b924c715e53877469538a2d63e1c4ae3a83a8329ac2082d58477ce",
   "release_eligible": false
 }

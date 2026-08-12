@@ -15,6 +15,10 @@ from typing import Any
 from uuid import UUID
 
 from invst.application.ids import canonical_digest, new_uuid7
+from invst.application.investigation_tree import (
+    commit_investigation_tree,
+    initial_investigation_tree,
+)
 from invst.contracts.enums import ErrorScope, ExternalActionStatus
 from invst.contracts.tools import (
     AlertTracingReport,
@@ -81,9 +85,11 @@ class MemoryCanonicalRepository:
             {
                 "asset_bundle_version_id": fixture.asset_bundle_version_id,
                 "deployment_id": fixture.deployment_id,
-                "version": "asset-v1",
+                "version": f"asset:{fixture.strategy_version_ref}",
                 "strategy_version_ref": fixture.strategy_version_ref,
-                "content_digest": canonical_digest("approved-asset-v1"),
+                "content_digest": canonical_digest(
+                    f"approved-asset:{fixture.strategy_version_ref}"
+                ),
                 "status": "APPROVED",
             },
         )
@@ -180,9 +186,7 @@ class MemoryCanonicalRepository:
                 if row["deployment_id"] == deployment_id and row["status"] == "ACTIVE"
             ]
             policy = (
-                max(policies, key=lambda row: str(row.get("created_at", "")))
-                if policies
-                else None
+                max(policies, key=lambda row: str(row.get("created_at", ""))) if policies else None
             )
             if policy is None:
                 raise DomainFailure(
@@ -195,9 +199,7 @@ class MemoryCanonicalRepository:
                 candidate = next(
                     (
                         row
-                        for row in self._tables[
-                            "invst_asset.candidate_working_copy"
-                        ].values()
+                        for row in self._tables["invst_asset.candidate_working_copy"].values()
                         if row["deployment_id"] == deployment_id
                         and row["data_source_instance_id"] == request.alert_source_instance_id
                         and row["status"] == "ACTIVE"
@@ -239,14 +241,7 @@ class MemoryCanonicalRepository:
             subagent_thread_id = new_uuid7()
             commit_id = new_uuid7()
             event_id = new_uuid7()
-            tree_document = {
-                "contract_version": "investigation-tree.v1",
-                "initial_entities": [
-                    item.model_dump(mode="json") for item in request.initial_entities
-                ],
-                "frontier": ["initial-entry-path"],
-                "external_claim_refs": [f"alert:{request.alert_external_ref}"],
-            }
+            tree_document = initial_investigation_tree(case_id, request).model_dump(mode="json")
             case: Row = {
                 "case_id": case_id,
                 "deployment_id": deployment_id,
@@ -422,8 +417,7 @@ class MemoryCanonicalRepository:
                 (
                     row
                     for row in self._tables["invst_agent.wakeup_event"].values()
-                    if row["state"] == "PENDING"
-                    and (case_id is None or row["case_id"] == case_id)
+                    if row["state"] == "PENDING" and (case_id is None or row["case_id"] == case_id)
                 ),
                 key=lambda item: item["created_at"],
             )
@@ -439,6 +433,7 @@ class MemoryCanonicalRepository:
                     "dispatch_id": dispatch["dispatch_id"],
                     "case_id": case["case_id"],
                     "subagent_thread_id": dispatch["subagent_thread_id"],
+                    "task_id": dispatch["task_id"],
                     "trigger_event_id": event["event_id"],
                     "input_state_version": case["state_version"],
                     "output_state_version": None,
@@ -521,6 +516,55 @@ class MemoryCanonicalRepository:
             )
             return deepcopy(event)
 
+    def fail_activation(self, activation_id: UUID, *, error_code: str) -> None:
+        with self._atomic():
+            activation = self._tables["invst_agent.agent_activation"][activation_id]
+            if activation["state"] not in {"RUNNING", "LEASED"}:
+                return
+            case = self._tables["invst_core.case_record"][activation["case_id"]]
+            case["lifecycle_status"] = "TERMINAL"
+            case["sop_phase"] = "TERMINAL"
+            case["investigation_result"] = "BLOCKED"
+            case["block_scope"] = "CASE_SCOPED"
+            case["terminal_reason_code"] = error_code
+            case["terminal_at"] = datetime.now(UTC)
+            case["state_version"] += 1
+            self._finish_activation(activation, "FAILED", None, case)
+            activation["error_scope"] = "CASE_SCOPED"
+            activation["error_code"] = error_code
+            activation["usage_json"] = {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "wall_time_ms": 0,
+            }
+            dispatch = self._dispatch_for_case(case["case_id"])
+            dispatch["runtime_status"] = "FAILED"
+            dispatch["terminal_at"] = case["terminal_at"]
+
+    def record_activation_usage(
+        self,
+        activation_id: UUID,
+        *,
+        input_tokens: int,
+        output_tokens: int,
+        wall_time_ms: int = 0,
+    ) -> None:
+        with self._atomic():
+            self._tables["invst_agent.agent_activation"][activation_id]["usage_json"] = {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": input_tokens + output_tokens,
+                "wall_time_ms": wall_time_ms,
+            }
+
+    def record_model_invocation(self, invocation: Mapping[str, Any]) -> None:
+        invocation_id = UUID(str(invocation["invocation_id"]))
+        with self._atomic():
+            self._tables["invst_agent.model_invocation_audit"].setdefault(
+                invocation_id, deepcopy(dict(invocation))
+            )
+
     def request_conclusion(
         self,
         activation_id: UUID,
@@ -567,7 +611,11 @@ class MemoryCanonicalRepository:
         query_plan: Mapping[str, Any],
         *,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
+        budget_limits: Mapping[str, int] | None = None,
     ) -> Row:
+        del budget_limits
         with self._atomic():
             activation = self._tables["invst_agent.agent_activation"][activation_id]
             case = self._tables["invst_core.case_record"][activation["case_id"]]
@@ -616,10 +664,50 @@ class MemoryCanonicalRepository:
                 "started_at": datetime.now(UTC),
                 "ended_at": None,
             }
+            intent_id = None
+            compile_id = None
+            if planning_output is not None and planning_output.get("intents"):
+                intent = dict(planning_output["intents"][0])
+                intent_id, compile_id = new_uuid7(), new_uuid7()
+                self._tables["invst_query.investigation_intent"][intent_id] = {
+                    "intent_id": intent_id,
+                    "case_id": case["case_id"],
+                    "round_id": round_id,
+                    "client_ref": intent["client_ref"],
+                    "gap_ref": UUID(str(intent["gap_ref"])),
+                    "parent_intent_id": intent.get("narrowing_parent_intent_ref"),
+                    "refinement_index": 0,
+                    "model_invocation_id": model_invocation_id,
+                    "intent_json": intent,
+                    "intent_digest": canonical_digest(intent),
+                    "status": "COMPILED",
+                    "created_at": datetime.now(UTC),
+                }
+                compile_row = {
+                    "compile_id": compile_id,
+                    "intent_id": intent_id,
+                    "attempt_index": 1,
+                    "asset_version_or_candidate_digest": (
+                        str(case["asset_bundle_version_id"])
+                        if case["asset_mode"] == "APPROVED"
+                        else str(case.get("candidate_digest"))
+                    ),
+                    "capability_snapshot_id": case["initial_capability_snapshot_id"],
+                    "budget_view_digest": canonical_digest(query_plan.get("estimated_usage", {})),
+                    "result_kind": "COMPILED",
+                    "query_plan_json": dict(query_plan),
+                    "feedback_json": None,
+                    "result_digest": canonical_digest(query_plan),
+                    "effect_key": f"compile:{intent_id}:1",
+                    "created_at": datetime.now(UTC),
+                }
+                self._tables["invst_query.intent_compile_record"][compile_id] = compile_row
             action: Row = {
                 "action_id": action_id,
                 "case_id": case["case_id"],
                 "round_id": round_id,
+                "intent_id": intent_id,
+                "compile_id": compile_id,
                 "query_plan_json": dict(query_plan),
                 "plan_digest": canonical_digest(query_plan),
                 "effect_key": effect_key,
@@ -647,7 +735,7 @@ class MemoryCanonicalRepository:
             dispatch["runtime_status"] = "WAITING"
             return deepcopy(action)
 
-    def claim_next_action(self, owner: str) -> Row | None:
+    def claim_next_action(self, owner: str, *, case_id: UUID | None = None) -> Row | None:
         with self._atomic():
             now = datetime.now(UTC)
             action = next(
@@ -662,6 +750,7 @@ class MemoryCanonicalRepository:
                             and row["lease_expires_at"] <= now
                         )
                     )
+                    and (case_id is None or row["case_id"] == case_id)
                     and row["attempt_count"] < row["max_attempts"]
                 ),
                 None,
@@ -701,6 +790,7 @@ class MemoryCanonicalRepository:
         attempt_id: UUID,
         object_metadata: Mapping[str, Any],
         record_index: Sequence[Mapping[str, Any]],
+        actual_usage: Mapping[str, int] | None = None,
     ) -> Row:
         with self._atomic():
             attempt = self._tables["invst_query.query_attempt"][attempt_id]
@@ -735,9 +825,7 @@ class MemoryCanonicalRepository:
             case = self._tables["invst_core.case_record"][action["case_id"]]
             if plan_asset is not None:
                 receipt["asset_source_mode"] = plan_asset["mode"]
-                receipt["asset_version_or_candidate_digest"] = plan_asset[
-                    "version_or_digest"
-                ]
+                receipt["asset_version_or_candidate_digest"] = plan_asset["version_or_digest"]
             elif case["asset_mode"] == "APPROVED":
                 asset = self._tables["invst_asset.approved_asset_bundle_version"][
                     case["asset_bundle_version_id"]
@@ -745,21 +833,39 @@ class MemoryCanonicalRepository:
                 receipt["asset_source_mode"] = "APPROVED"
                 receipt["asset_version_or_candidate_digest"] = asset["version"]
             else:
-                candidate = self._tables["invst_asset.candidate_working_copy"][
-                    case["candidate_id"]
-                ]
+                candidate = self._tables["invst_asset.candidate_working_copy"][case["candidate_id"]]
                 receipt["asset_source_mode"] = "CANDIDATE"
-                receipt["asset_version_or_candidate_digest"] = candidate[
-                    "content_digest"
-                ]
+                receipt["asset_version_or_candidate_digest"] = candidate["content_digest"]
             self._tables["invst_query.receipt"][receipt_id] = receipt
+            journal_id = new_uuid7()
+            self._tables["invst_query.raw_ingest_journal"][journal_id] = {
+                "journal_id": journal_id,
+                "attempt_id": attempt_id,
+                "deployment_id": case["deployment_id"],
+                "case_id": action["case_id"],
+                "object_key_digest": canonical_digest(object_metadata["internal_object_locator"]),
+                "internal_recovery_json": {
+                    "raw_object_id": str(raw_object_id),
+                    "receipt_id": str(receipt_id),
+                },
+                "state": "RECEIPT_LINKED",
+                "created_at": now,
+                "updated_at": now,
+            }
             canonical_success = action["canonical_receipt_id"] is None
+            usage = actual_usage or {
+                "calls": 1,
+                "rows": len(record_index),
+                "bytes": int(object_metadata["size_bytes"]),
+                "cost_units": 1,
+            }
             attempt.update(
                 {
                     "state": "SUCCEEDED" if canonical_success else "DUPLICATE_SUCCESS",
-                    "actual_rows": len(record_index),
-                    "actual_bytes": object_metadata["size_bytes"],
-                    "actual_cost_units": 1,
+                    "actual_calls": int(usage["calls"]),
+                    "actual_rows": int(usage["rows"]),
+                    "actual_bytes": int(usage["bytes"]),
+                    "actual_cost_units": int(usage["cost_units"]),
                     "call_finished_at": now,
                     "receipt_id": receipt_id,
                 }
@@ -835,10 +941,43 @@ class MemoryCanonicalRepository:
                 receipt = self._tables["invst_query.receipt"][action["canonical_receipt_id"]]
                 if receipt["validation_status"] == "VALID":
                     item = deepcopy(receipt)
+                    item["action_id"] = action["action_id"]
                     item["round_id"] = action["round_id"]
                     item["round_no"] = rounds[action["round_id"]]["round_no"]
                     result.append(item)
             return result
+
+    def record_raw_evidence_access(
+        self,
+        *,
+        deployment_id: UUID,
+        case_id: UUID,
+        receipt_id: UUID,
+        actor_id: str,
+        purpose: str,
+        record_selectors: Sequence[str],
+        field_paths: Sequence[str],
+        result: str,
+    ) -> None:
+        if result not in {"ALLOWED", "DENIED", "BLOCKED"}:
+            raise ValueError("invalid raw evidence access result")
+        access_id = new_uuid7()
+        self.seed(
+            "invst_audit.raw_evidence_access",
+            access_id,
+            {
+                "access_id": access_id,
+                "deployment_id": deployment_id,
+                "case_id": case_id,
+                "receipt_id": receipt_id,
+                "actor_id": actor_id,
+                "purpose": purpose,
+                "selector_digest": canonical_digest(record_selectors),
+                "field_path_digest": canonical_digest(field_paths),
+                "result": result,
+                "created_at": datetime.now(UTC),
+            },
+        )
 
     def commit_round(
         self,
@@ -847,6 +986,9 @@ class MemoryCanonicalRepository:
         graph: Mapping[str, Sequence[Mapping[str, Any]]],
         continue_investigation: bool = False,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        evidence_review_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> UUID:
         with self._atomic():
             activation = self._tables["invst_agent.agent_activation"][activation_id]
@@ -855,8 +997,7 @@ class MemoryCanonicalRepository:
                 (
                     row
                     for row in self._tables["invst_core.round_record"].values()
-                    if row["case_id"] == case["case_id"]
-                    and row["state"] == "EVIDENCE_REVIEW"
+                    if row["case_id"] == case["case_id"] and row["state"] == "EVIDENCE_REVIEW"
                 ),
                 key=lambda row: int(row["round_no"]),
             )
@@ -902,12 +1043,30 @@ class MemoryCanonicalRepository:
                 "effect_key": effect_key,
                 "committed_at": datetime.now(UTC),
             }
-            tree_document = {
-                "contract_version": "investigation-tree.v1",
-                "frontier": [],
-                "completed_round": str(round_row["round_id"]),
-                "conclusion_ready": not continue_investigation,
-            }
+            previous_tree = next(
+                row["tree_document"]
+                for row in self._tables["invst_core.investigation_tree_version"].values()
+                if row["commit_id"] == case["current_commit_id"]
+            )
+            receipt_refs = [
+                UUID(str(receipt["receipt_id"]))
+                for receipt in self._tables["invst_query.receipt"].values()
+                if self._tables["invst_query.query_action"][
+                    self._tables["invst_query.query_attempt"][receipt["attempt_id"]]["action_id"]
+                ]["round_id"]
+                == round_row["round_id"]
+            ]
+            tree_document = commit_investigation_tree(
+                previous_tree,
+                case_id=case["case_id"],
+                round_id=round_row["round_id"],
+                round_no=int(round_row["round_no"]),
+                receipt_refs=receipt_refs,
+                admitted_fact_refs=[UUID(str(item["fact_id"])) for item in graph["facts"]],
+                planning_output=planning_output,
+                evidence_review_output=evidence_review_output,
+                continue_investigation=continue_investigation,
+            ).model_dump(mode="json")
             self._tables["invst_core.investigation_tree_version"][commit_id] = {
                 "case_id": case["case_id"],
                 "tree_version": commit_seq,
@@ -916,6 +1075,43 @@ class MemoryCanonicalRepository:
                 "tree_document": tree_document,
                 "document_digest": canonical_digest(tree_document),
             }
+            if evidence_review_output is not None:
+                review_batch_id = new_uuid7()
+                receipt_set_digest = canonical_digest(sorted(str(item) for item in receipt_refs))
+                self._tables["invst_core.evidence_review_batch"][review_batch_id] = {
+                    "review_batch_id": review_batch_id,
+                    "case_id": case["case_id"],
+                    "round_id": round_row["round_id"],
+                    "receipt_set_json": [str(item) for item in receipt_refs],
+                    "receipt_set_digest": receipt_set_digest,
+                    "input_commit_id": case["current_commit_id"],
+                    "activation_id": activation_id,
+                    "model_invocation_id": model_invocation_id,
+                    "state": "COMMITTED",
+                    "output_json": deepcopy(dict(evidence_review_output)),
+                    "output_digest": canonical_digest(evidence_review_output),
+                    "output_commit_id": commit_id,
+                    "committed_at": datetime.now(UTC),
+                }
+                for index, inference in enumerate(
+                    evidence_review_output.get("semantic_inferences", [])
+                ):
+                    hypothesis_id = new_uuid7()
+                    self._tables["invst_core.hypothesis"][hypothesis_id] = {
+                        "hypothesis_id": hypothesis_id,
+                        "case_id": case["case_id"],
+                        "review_batch_id": review_batch_id,
+                        "first_commit_id": commit_id,
+                        "inference_type": inference["inference_type"],
+                        "statement": inference["statement"],
+                        "suggested_gap": inference["suggested_gap"],
+                        "confidence": inference["confidence"],
+                        "supporting_bindings_json": inference.get(
+                            "supporting_raw_bindings", []
+                        ),
+                        "hypothesis_digest": canonical_digest([index, inference]),
+                        "created_at": datetime.now(UTC),
+                    }
             self._tables["invst_core.evidence_graph_version"][commit_id] = {
                 "case_id": case["case_id"],
                 "graph_version": commit_seq,
@@ -948,9 +1144,9 @@ class MemoryCanonicalRepository:
                 relation_row = dict(relation)
                 if relation_row["relation_id"] in self._tables["invst_core.evidence_relation"]:
                     continue
-                self._tables["invst_core.evidence_relation"][
-                    relation_row["relation_id"]
-                ] = relation_row
+                self._tables["invst_core.evidence_relation"][relation_row["relation_id"]] = (
+                    relation_row
+                )
                 support_id = new_uuid7()
                 self._tables["invst_core.relation_fact_support"][support_id] = {
                     "support_id": support_id,
@@ -992,6 +1188,8 @@ class MemoryCanonicalRepository:
         activation_id: UUID,
         report: AlertTracingReport,
         proof: Mapping[str, Any],
+        conclusion_candidate: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> tuple[Row, bool]:
         with self._atomic():
             activation = self._tables["invst_agent.agent_activation"][activation_id]
@@ -1015,20 +1213,46 @@ class MemoryCanonicalRepository:
                 )
             if case["asset_mode"] == "CANDIDATE" and not any(
                 row["case_id"] == case["case_id"] and row["decision"] == "APPROVE"
-                for row in self._tables[
-                    "invst_governance.case_escalation_decision"
-                ].values()
+                for row in self._tables["invst_governance.case_escalation_decision"].values()
             ):
                 raise DomainFailure(
                     ErrorScope.CASE_SCOPED,
                     "CASE_ESCALATION_APPROVAL_REQUIRED",
                     "Candidate-mode success requires an approved case escalation decision",
                 )
+            conclusion_candidate_id = None
+            if conclusion_candidate is not None:
+                conclusion_candidate_id = new_uuid7()
+                self._tables["invst_core.conclusion_candidate"][conclusion_candidate_id] = {
+                    "conclusion_candidate_id": conclusion_candidate_id,
+                    "case_id": case["case_id"],
+                    "commit_id": case["current_commit_id"],
+                    "activation_id": activation_id,
+                    "model_invocation_id": model_invocation_id,
+                    "strategy_version_ref": report.strategy_version_ref,
+                    "repair_index": 0,
+                    "candidate_json": deepcopy(dict(conclusion_candidate)),
+                    "candidate_digest": canonical_digest(conclusion_candidate),
+                    "state": "VERIFIED",
+                    "created_at": datetime.now(UTC),
+                }
+                conclusion_attempt_id = new_uuid7()
+                self._tables["invst_core.conclusion_attempt"][conclusion_attempt_id] = {
+                    "conclusion_attempt_id": conclusion_attempt_id,
+                    "conclusion_candidate_id": conclusion_candidate_id,
+                    "attempt_index": 1,
+                    "verifier_version": "conclusion-verifier.v1",
+                    "result": "VALID",
+                    "failure_codes": list(proof.get("failure_codes", [])),
+                    "result_digest": canonical_digest(proof),
+                    "created_at": datetime.now(UTC),
+                }
             proof_id = new_uuid7()
             self._tables["invst_core.conclusion_proof"][proof_id] = {
                 "proof_id": proof_id,
                 "case_id": case["case_id"],
                 "commit_id": case["current_commit_id"],
+                "conclusion_candidate_id": conclusion_candidate_id,
                 **dict(proof),
                 "strategy_version_ref": report.strategy_version_ref,
                 "created_at": datetime.now(UTC),
@@ -1329,13 +1553,9 @@ class MemoryCanonicalRepository:
         stale = False
         result: Row | None = None
         with self._atomic():
-            review = self._tables["invst_governance.review_session"][
-                request["review_session_id"]
-            ]
+            review = self._tables["invst_governance.review_session"][request["review_session_id"]]
             case = self._tables["invst_core.case_record"][review["case_id"]]
-            candidate = self._tables["invst_asset.candidate_working_copy"][
-                review["candidate_id"]
-            ]
+            candidate = self._tables["invst_asset.candidate_working_copy"][review["candidate_id"]]
             actor = request["actor"]
             if actor["deployment_id"] != case["deployment_id"]:
                 raise DomainFailure(
@@ -1592,9 +1812,7 @@ class MemoryCanonicalRepository:
                 relation = deepcopy(item)
                 relation["support_fact_ids"] = sorted(
                     str(support["observed_fact_id"])
-                    for support in self._tables[
-                        "invst_core.relation_fact_support"
-                    ].values()
+                    for support in self._tables["invst_core.relation_fact_support"].values()
                     if support["relation_id"] == item["relation_id"]
                 )
                 relation.pop("support_fact_id", None)
@@ -1607,6 +1825,15 @@ class MemoryCanonicalRepository:
                 **normalized,
                 "graph_digest": canonical_digest(normalized),
             }
+
+    def investigation_tree_at_commit(self, case_id: UUID, commit_id: UUID) -> Row:
+        with self._lock:
+            version = next(
+                row
+                for row in self._tables["invst_core.investigation_tree_version"].values()
+                if row["case_id"] == case_id and row["commit_id"] == commit_id
+            )
+            return deepcopy(version["tree_document"])
 
     @staticmethod
     def _normalize_graph_collections(
@@ -1633,9 +1860,7 @@ class MemoryCanonicalRepository:
             outbox["lease_expires_at"] = None
             projected = {
                 int(item["commit_seq"])
-                for item in self._tables[
-                    "invst_projection.graph_projection_outbox"
-                ].values()
+                for item in self._tables["invst_projection.graph_projection_outbox"].values()
                 if item["case_id"] == outbox["case_id"] and item["state"] == "PROJECTED"
             }
             watermark = 0

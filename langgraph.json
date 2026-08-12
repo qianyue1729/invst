@@ -2,6 +2,9 @@
   "$schema": "https://langgra.ph/schema.json",
   "dependencies": ["."],
   "env": ".env",
+  "http": {
+    "app": "./src/invst/demo/workbench_api.py:app"
+  },
   "graphs": {
     "alert_tracing": "./src/invst/demo/graph.py:graph"
   }

@@ -45,13 +45,15 @@ class PostgresBudgetLedger:
                 VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (scope_type, scope_ref, resource) DO UPDATE
                 SET scope_ref = EXCLUDED.scope_ref
-                RETURNING account_id
+                RETURNING account_id, limit_amount
                 """,
                 (account_id, scope_type, scope_ref, resource.value, limit),
             )
             row = cursor.fetchone()
             if row is None:
                 raise RuntimeError("budget account creation returned no row")
+            if int(row["limit_amount"]) != limit:
+                raise ValueError("existing budget account has a different finite limit")
             return UUID(str(row["account_id"]))
 
     def reserve(self, account_id: UUID, effect_key: str, amount: int) -> UUID:

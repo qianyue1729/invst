@@ -55,6 +55,7 @@ class PromptBundle:
         )
 
     def system_prompt(self, phase: SopPhase, runtime_envelope: str) -> str:
+        del runtime_envelope
         try:
             phase_contract = self.phase_contracts[phase]
         except KeyError as error:
@@ -64,6 +65,5 @@ class PromptBundle:
                 self.core_policy,
                 self.sop,
                 phase_contract,
-                "RUNTIME ENVELOPE (trusted host control)\n" + runtime_envelope,
             )
         )

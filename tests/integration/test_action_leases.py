@@ -1,9 +1,7 @@
 """At-least-once QueryAction lease behavior."""
 
-import os
 
 import psycopg
-import pytest
 
 from invst.adapters.postgres import (
     MemoryCanonicalRepository,
@@ -22,10 +20,7 @@ def _ready_repository(*, lease_seconds: int):
     return system, started
 
 
-def _ready_postgres_repository(*, lease_seconds: int):
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
+def _ready_postgres_repository(*, dsn: str, lease_seconds: int):
     with psycopg.connect(dsn, autocommit=True) as connection:
         schemas = (
             "invst_projection",
@@ -68,8 +63,8 @@ def test_expired_lease_creates_new_attempt_and_preserves_unknown_old_attempt() -
     assert [row["state"] for row in attempts] == ["UNKNOWN", "CALLING"]
 
 
-def test_postgres_expired_lease_is_recovered_when_configured() -> None:
-    system, _ = _ready_postgres_repository(lease_seconds=0)
+def test_postgres_expired_lease_is_recovered_when_configured(postgres_dsn: str) -> None:
+    system, _ = _ready_postgres_repository(dsn=postgres_dsn, lease_seconds=0)
     first = system.repository.claim_next_action("worker-1")
     second = system.repository.claim_next_action("worker-2")
 

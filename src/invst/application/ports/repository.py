@@ -40,9 +40,14 @@ class CanonicalRepository(Protocol):
         query_plan: Mapping[str, Any],
         *,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
+        budget_limits: Mapping[str, int] | None = None,
     ) -> Mapping[str, Any]: ...
 
-    def claim_next_action(self, owner: str) -> Mapping[str, Any] | None: ...
+    def claim_next_action(
+        self, owner: str, *, case_id: UUID | None = None
+    ) -> Mapping[str, Any] | None: ...
 
     def complete_action(
         self,
@@ -50,11 +55,25 @@ class CanonicalRepository(Protocol):
         attempt_id: UUID,
         object_metadata: Mapping[str, Any],
         record_index: Sequence[Mapping[str, Any]],
+        actual_usage: Mapping[str, int] | None = None,
     ) -> Mapping[str, Any]: ...
 
     def receipt_for_case(self, case_id: UUID) -> Mapping[str, Any]: ...
 
     def receipts_for_case(self, case_id: UUID) -> Sequence[Mapping[str, Any]]: ...
+
+    def record_raw_evidence_access(
+        self,
+        *,
+        deployment_id: UUID,
+        case_id: UUID,
+        receipt_id: UUID,
+        actor_id: str,
+        purpose: str,
+        record_selectors: Sequence[str],
+        field_paths: Sequence[str],
+        result: str,
+    ) -> None: ...
 
     def committed_round_count(self, case_id: UUID) -> int: ...
 
@@ -72,6 +91,19 @@ class CanonicalRepository(Protocol):
         self, activation_id: UUID, *, error_code: str
     ) -> Mapping[str, Any]: ...
 
+    def fail_activation(self, activation_id: UUID, *, error_code: str) -> None: ...
+
+    def record_activation_usage(
+        self,
+        activation_id: UUID,
+        *,
+        input_tokens: int,
+        output_tokens: int,
+        wall_time_ms: int = 0,
+    ) -> None: ...
+
+    def record_model_invocation(self, invocation: Mapping[str, Any]) -> None: ...
+
     def commit_round(
         self,
         *,
@@ -79,6 +111,9 @@ class CanonicalRepository(Protocol):
         graph: Mapping[str, Sequence[Mapping[str, Any]]],
         continue_investigation: bool = False,
         expected_state_version: int | None = None,
+        planning_output: Mapping[str, Any] | None = None,
+        evidence_review_output: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> UUID: ...
 
     def enact_success(
@@ -87,6 +122,8 @@ class CanonicalRepository(Protocol):
         activation_id: UUID,
         report: AlertTracingReport,
         proof: Mapping[str, Any],
+        conclusion_candidate: Mapping[str, Any] | None = None,
+        model_invocation_id: UUID | None = None,
     ) -> tuple[Mapping[str, Any], bool]: ...
 
     def confirm_escalation(self, effect_id: UUID, provider_ref: str) -> None: ...
@@ -134,7 +171,9 @@ class CanonicalRepository(Protocol):
 
     def claim_projection(self, owner: str) -> Mapping[str, Any] | None: ...
 
-    def canonical_graph_at_commit(
+    def canonical_graph_at_commit(self, case_id: UUID, commit_id: UUID) -> Mapping[str, Any]: ...
+
+    def investigation_tree_at_commit(
         self, case_id: UUID, commit_id: UUID
     ) -> Mapping[str, Any]: ...
 

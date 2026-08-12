@@ -1,6 +1,5 @@
 """Candidate reviews preserve independent decisions and stale-page safety."""
 
-import os
 from uuid import uuid4
 
 import psycopg
@@ -154,11 +153,10 @@ def test_stale_review_is_persistently_rejected_after_candidate_overwrite(system)
     assert row["status"] == "STALE"
 
 
-def test_postgres_independent_decisions_and_asset_freeze_when_configured() -> None:
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    with psycopg.connect(dsn, autocommit=True) as connection:
+def test_postgres_independent_decisions_and_asset_freeze_when_configured(
+    postgres_dsn: str,
+) -> None:
+    with psycopg.connect(postgres_dsn, autocommit=True) as connection:
         for schema in (
             "invst_governance",
             "invst_projection",
@@ -169,8 +167,8 @@ def test_postgres_independent_decisions_and_asset_freeze_when_configured() -> No
             "invst_core",
         ):
             connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    apply_migrations(dsn)
-    system = create_test_system(PostgresCanonicalRepository(dsn))
+    apply_migrations(postgres_dsn)
+    system = create_test_system(PostgresCanonicalRepository(postgres_dsn))
     onboarding = CandidateOnboardingService(system.repository)
     candidate = onboarding.put_candidate(
         deployment_id=system.fixture.deployment_id,
@@ -181,7 +179,7 @@ def test_postgres_independent_decisions_and_asset_freeze_when_configured() -> No
     )
     started = system.supervisor.start_alert_tracing(start_request(system))
     proof_id = new_uuid7()
-    with psycopg.connect(dsn) as connection:
+    with psycopg.connect(postgres_dsn) as connection:
         case = connection.execute(
             "SELECT current_commit_id FROM invst_core.case_record WHERE case_id = %s",
             (started.case_id,),

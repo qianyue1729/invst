@@ -35,6 +35,7 @@ class GatewayService:
         auto_escalation_gate: AutoEscalationGate,
         *,
         strategy_version_ref: str,
+        query_budget_limits: Mapping[str, int] | None = None,
     ) -> None:
         self._repository = repository
         self._compiler = compiler
@@ -42,12 +43,17 @@ class GatewayService:
         self._alert_adapter = alert_adapter
         self._auto_escalation_gate = auto_escalation_gate
         self._strategy_version_ref = strategy_version_ref
+        self._query_budget_limits = dict(query_budget_limits or {}) or None
         self._verifier = ConclusionVerifier()
 
     def plan_initial_query(self, activation_id: UUID, case_id: UUID) -> None:
         case = self._repository.case_snapshot(case_id)
         plan = self._compiler.compile_entry_path(case)
-        self._repository.plan_query(activation_id, plan)
+        self._repository.plan_query(
+            activation_id,
+            plan,
+            budget_limits=self._query_budget_limits,
+        )
 
     def review_commit_and_conclude(self, activation_id: UUID, case_id: UUID) -> None:
         case = self._repository.case_snapshot(case_id)

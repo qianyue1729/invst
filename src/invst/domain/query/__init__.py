@@ -11,4 +11,3 @@ __all__ = [
     "IntentDimension",
     "compare_intents",
 ]
-

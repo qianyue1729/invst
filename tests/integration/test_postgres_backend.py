@@ -1,7 +1,5 @@
 """Run the T-002 tracer bullet against real PostgreSQL when a DSN is available."""
 
-import os
-
 import psycopg
 import pytest
 
@@ -10,23 +8,19 @@ from invst.app.activation_scheduler import CheckpointWriteFault
 from invst.testing.system import TestSystem, create_test_system
 from tests.integration.test_supervisor_dispatch import start_request
 
-TEST_DSN = os.getenv("INVST_TEST_POSTGRES_DSN")
-
 
 @pytest.fixture
-def postgres_system() -> TestSystem:
-    if not TEST_DSN:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    with psycopg.connect(TEST_DSN, autocommit=True) as connection:
+def postgres_system(postgres_dsn: str) -> TestSystem:
+    with psycopg.connect(postgres_dsn, autocommit=True) as connection:
         connection.execute("DROP SCHEMA IF EXISTS invst_projection CASCADE")
         connection.execute("DROP SCHEMA IF EXISTS invst_query CASCADE")
         connection.execute("DROP SCHEMA IF EXISTS invst_agent CASCADE")
         connection.execute("DROP SCHEMA IF EXISTS invst_asset CASCADE")
         connection.execute("DROP SCHEMA IF EXISTS invst_audit CASCADE")
         connection.execute("DROP SCHEMA IF EXISTS invst_core CASCADE")
-    apply_migrations(TEST_DSN)
-    apply_migrations(TEST_DSN)
-    return create_test_system(PostgresCanonicalRepository(TEST_DSN))
+    apply_migrations(postgres_dsn)
+    apply_migrations(postgres_dsn)
+    return create_test_system(PostgresCanonicalRepository(postgres_dsn))
 
 
 def test_postgres_migration_and_approved_asset_tracer_bullet(

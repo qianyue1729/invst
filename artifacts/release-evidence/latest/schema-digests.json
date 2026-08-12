@@ -76,6 +76,10 @@
     "sha256": "56b79eceabc4d3a36edd70db059ae5daa7deee9ac84ba8c23ef6237445024fc3"
   },
   {
+    "path": "schemas/contracts/investigation-tree.v1.json",
+    "sha256": "d51b2906eb2cc3352005e8e83dadbd41ace2bd505f8a677e28f6d668edc81ad1"
+  },
+  {
     "path": "schemas/contracts/phase-invocation.v1.json",
     "sha256": "21bd6047996e7ca5de97c398f91b4e36c062fdd255d9fad7c257604bd83d800b"
   },

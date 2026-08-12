@@ -22,8 +22,7 @@ def _sysmon_records() -> dict[str, dict[str, object]]:
             "data": {
                 "Image": "C:\\Windows\\System32\\sc.exe",
                 "CommandLine": (
-                    'sc create "Example Service" binpath= '
-                    '"C:\\Program Files\\windows_service.exe"'
+                    'sc create "Example Service" binpath= "C:\\Program Files\\windows_service.exe"'
                 ),
                 "User": "ATTACKRANGE\\Administrator",
                 "ParentImage": "C:\\Windows\\System32\\cmd.exe",
@@ -68,9 +67,7 @@ def test_projection_keeps_observed_facts_bound_to_public_records() -> None:
     assert all(item["source"]["commit"] for item in observations)
     assert all(item["source"]["file_sha256"] for item in observations)
     fact_refs = {item["ref"] for item in observations}
-    supported_refs = {
-        ref for edge in edges for ref in edge.get("supported_by", [])
-    }
+    supported_refs = {ref for edge in edges for ref in edge.get("supported_by", [])}
     assert supported_refs <= fact_refs
     assert {node["ref"] for node in nodes} >= {
         "service:example",

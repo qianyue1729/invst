@@ -1,6 +1,5 @@
 """Candidate assets use hard validation and current-only compare-and-swap."""
 
-import os
 
 import psycopg
 import pytest
@@ -124,11 +123,8 @@ def test_candidate_rejects_unproven_write_capability(system) -> None:
         )
 
 
-def test_postgres_candidate_cas_when_configured() -> None:
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    with psycopg.connect(dsn, autocommit=True) as connection:
+def test_postgres_candidate_cas_when_configured(postgres_dsn: str) -> None:
+    with psycopg.connect(postgres_dsn, autocommit=True) as connection:
         for schema in (
             "invst_governance",
             "invst_projection",
@@ -139,8 +135,8 @@ def test_postgres_candidate_cas_when_configured() -> None:
             "invst_core",
         ):
             connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    apply_migrations(dsn)
-    system = create_test_system(PostgresCanonicalRepository(dsn))
+    apply_migrations(postgres_dsn)
+    system = create_test_system(PostgresCanonicalRepository(postgres_dsn))
     service = CandidateOnboardingService(system.repository)
     candidate = service.put_candidate(
         deployment_id=system.fixture.deployment_id,

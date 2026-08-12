@@ -1,39 +1,51 @@
 """PostgreSQL-backed, event-resumable public-dataset investigation demo."""
 
-# ruff: noqa: RUF001
-
 import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid5
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from invst.adapters.postgres import PostgresCanonicalRepository, apply_migrations
+from invst.adapters.postgres import (
+    PostgresBudgetLedger,
+    PostgresCanonicalRepository,
+    PostgresQueryBudgetController,
+    apply_migrations,
+)
+from invst.app.activation_scheduler import (
+    ActivationScheduler,
+    BoundaryCheckpointStore,
+    DeepAgentActivationProgram,
+)
 from invst.app.alert_tracing_agent import (
     AlertTracingHarness,
     DeepAgentActivationRunner,
     EphemeralRawCache,
     ModelAuditSink,
+    RepositoryRuntimeEnvelopeBuilder,
     RepositoryStateProvider,
 )
 from invst.app.alert_tracing_agent.runtime import ActivationRuntimeContext
 from invst.app.alert_tracing_agent.tools import GatewayToolExecutor
 from invst.app.supervisor import SupervisorFacade
 from invst.application.ids import canonical_digest
-from invst.contracts.enums import ExternalActionStatus, InvestigationResult, SopPhase
+from invst.contracts.enums import AssetMode, ExternalActionStatus, InvestigationResult, SopPhase
 from invst.contracts.skills import (
     CaseConclusionOutput,
     EvidenceReviewOutput,
     FrontierPlanningOutput,
 )
+from invst.contracts.skills.common import AssetContext
 from invst.contracts.skills.planning import EntityType, PlanningDecision
 from invst.contracts.tools import (
+    GATEWAY_TOOLS_BY_PHASE,
     AlertTracingReport,
     GatewayToolName,
     StartAlertTracingRequest,
@@ -45,6 +57,11 @@ from invst.contracts.tools.supervisor import (
     ReportRelation,
 )
 from invst.demo.dataset import PublicDatasetProjection, load_public_dataset
+from invst.demo.dedale import (
+    DEDALE_SCENARIO_ID,
+    DedaleFieldQuery,
+    query_dedale_partitions,
+)
 from invst.domain.evidence import (
     ConclusionVerifier,
     EntryPath,
@@ -52,26 +69,42 @@ from invst.domain.evidence import (
     ProofFact,
     ProofRelation,
 )
+from invst.domain.query import BudgetResource
 from invst.prompts import PromptBundle
 from invst.prompts.bundle import PROMPT_CONTRACT
-from invst.workers.query import QueryWorker
+from invst.workers.query import QueryExecutionResult, QueryWorker
 from invst.workers.query.fakes import FakeKms
 
 DEMO_RUNTIME_NAMESPACE = UUID("3ecbb17f-1134-46c1-816e-e9acc29e76ac")
-MINIMUM_EVIDENCE_ROUNDS = 2
-ROUND_SIZE = 5
+DEFAULT_MAX_SCHEDULER_STEPS = 40
+RETRYABLE_MODEL_ERROR_NAMES = frozenset(
+    {
+        "ActivationFinalMissing",
+        "APIConnectionError",
+        "APITimeoutError",
+        "ConnectError",
+        "ConnectTimeout",
+        "InternalServerError",
+        "RateLimitError",
+        "ReadError",
+        "ReadTimeout",
+        "ValidationError",
+    }
+)
 
 MULTIROUND_DEMO_SUFFIX = """
-LOCAL MULTI-ROUND DATASET DEMO (trusted host control)
+LOCAL UNKNOWN-EVIDENCE DATASET DEMO (trusted host control)
 - This run uses PostgreSQL canonical state, QueryAction/QueryAttempt/Receipt, durable WakeupEvent,
   and a new bounded Deep Agent Activation after every external-query barrier.
-- Follow the exact action_template supplied in the trusted task or accepted Gateway response.
-- In PLANNING, propose the supplied round Intent until two evidence rounds are committed; only then
-  request conclusion.
-- In REVIEWING, the provider returns host-validated direct observed event envelopes. Submit the
-  supplied evidence_review_template; deterministic code binds and admits those direct observations.
-- In CONCLUDING, submit the supplied conclusion_candidate_template. The deterministic verifier,
-  not the model, decides whether the path qualifies.
+- The Host never supplies an Intent, evidence candidate, path, summary, or conclusion template.
+- In PLANNING, inspect canonical state and formulate the next best evidence Intent. The
+  deterministic compiler selects a bounded read-only capability from that Intent; it does not
+  choose the answer.
+- In REVIEWING, read the current Receipt's raw selectors, then submit candidates whose RawBindings
+  exactly cite returned selectors, field paths, and digests. Unbound candidates are rejected.
+- In CONCLUDING, inspect the canonical evidence subgraph and independently select a connected path.
+  The deterministic verifier checks provenance and graph connectivity; hidden truth is used only by
+  the post-run model evaluation and is never included in prompts or Gateway responses.
 - Do not return ActivationFinal until a Gateway response says YIELD, TERMINAL, or SUPERSEDED.
 - A user sends one delegation message; multiple internal investigation rounds do not require more
   user messages.
@@ -104,6 +137,10 @@ class DemoApprovedFixture:
     asset_bundle_version_id: UUID
     autonomy_policy_version_id: UUID
     strategy_version_ref: str
+    max_model_steps: int = 12
+    max_tool_calls: int = 16
+    max_tokens: int = 10_000
+    max_wall_time_ms: int = 120_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +153,46 @@ class DemoInvestigationResult:
     receipts: tuple[dict[str, Any], ...]
     phase_trace: tuple[str, ...]
     model_invocations: int
+    model_evaluation: dict[str, Any]
+
+
+DemoNextStep = Literal["activation", "worker", "finalize"]
+
+
+@dataclass(frozen=True, slots=True)
+class DemoInvestigationStart:
+    task_id: UUID
+    case_id: UUID
+    next_step: DemoNextStep
+
+
+@dataclass(frozen=True, slots=True)
+class DemoActivationProgress:
+    activation_id: UUID
+    activation_no: int
+    input_phase: str
+    output_phase: str
+    state_version: int
+    disposition: str
+    reason_code: str
+    committed_rounds: int
+    receipt_count: int
+    next_step: DemoNextStep
+    trace: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DemoWorkerProgress:
+    round_no: int
+    round_id: UUID
+    action_id: UUID
+    attempt_id: UUID
+    receipt_id: UUID
+    record_count: int
+    wakeup_kind: str
+    state_version: int
+    next_step: DemoNextStep
+    trace: tuple[str, ...]
 
 
 class DemoFileObjectStore:
@@ -152,29 +229,205 @@ class DemoFileObjectStore:
 
 
 class PublicDatasetReadonlyProvider:
-    """Bounded read-only provider exposing one curated evidence slice per query round."""
+    """Bounded read-only provider over the alert's authorized dataset projection.
 
-    def __init__(self, dataset: PublicDatasetProjection) -> None:
+    Provider-backed evaluation compiles the model's Intent into a scoped search.  The older
+    ``dataset_round`` contract is intentionally retained only for offline regression tests.
+    """
+
+    def __init__(self, dataset: PublicDatasetProjection, *, provider_backed: bool = False) -> None:
         self._dataset = dataset
+        self._provider_backed = provider_backed
+        self._scan_history: list[dict[str, Any]] = []
 
-    def execute(self, query_plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    @property
+    def scan_history(self) -> tuple[dict[str, Any], ...]:
+        return tuple(dict(item) for item in self._scan_history)
+
+    def execute(self, query_plan: Mapping[str, Any]) -> QueryExecutionResult:
         if query_plan["read_only_proof"]["verdict"] != "VERIFIED":
             raise PermissionError("public dataset query plan is not proven read-only")
+        if self._dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+            return self._execute_dedale_field_query(query_plan)
+        if self._provider_backed:
+            return self._execute_intent_query(query_plan)
         round_no = int(query_plan["arguments"]["dataset_round"])
-        if round_no not in {1, 2}:
-            raise ValueError("public dataset demo exposes exactly two evidence rounds")
-        start = (round_no - 1) * ROUND_SIZE
-        return [self._raw_record(item) for item in self._dataset.observations[start : start + 5]]
+        frontier = self._frontier(round_no)
+        observations = self._observations(frontier)
+        records = [self._raw_record(item) for item in observations]
+        return QueryExecutionResult(
+            records=records,
+            actual_cost_units=1,
+        )
+
+    def _execute_dedale_field_query(
+        self, query_plan: Mapping[str, Any]
+    ) -> QueryExecutionResult:
+        arguments = query_plan["arguments"]
+        raw_query = arguments.get("field_query")
+        if not isinstance(raw_query, Mapping):
+            raise ValueError("DEDALE Provider requires arguments.field_query")
+        scope = query_plan["collection_scope"]
+        manifest_path = Path(str(self._dataset.provenance["partition_manifest"]))
+
+        def values(name: str) -> tuple[str, ...]:
+            value = raw_query.get(name, ())
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"DEDALE field query {name} must be a list")
+            return tuple(str(item) for item in value if str(item).strip())
+
+        query = DedaleFieldQuery(
+            sources=values("sources"),
+            start=str(raw_query.get("start") or scope["start"]),
+            end=str(raw_query.get("end") or scope["end"]),
+            hosts=values("hosts"),
+            ips=values("ips"),
+            processes=values("processes"),
+            usernames=values("usernames"),
+            event_types=values("event_types"),
+            text_terms=values("text_terms"),
+            partition_hosts=values("partition_hosts"),
+            exclude_observation_refs=tuple(
+                str(item) for item in arguments.get("exclude_observation_refs", [])
+            ),
+            max_results=int(raw_query.get("max_results") or scope["max_results"]),
+            max_compressed_bytes=int(
+                raw_query.get("max_compressed_bytes", _dedale_scan_limit())
+            ),
+        )
+        records, metrics = query_dedale_partitions(manifest_path.parent.parent, query)
+        history = {
+            "case_id": str(arguments.get("case_id", "")),
+            "canonical_round": int(arguments.get("canonical_round", 0)),
+            "query_ref": str(arguments.get("query_ref", "")),
+            **metrics,
+        }
+        self._scan_history.append(history)
+        for record in records:
+            details = record.get("details", {})
+            if not isinstance(details, dict):
+                details = {"raw_details": details}
+            record["details"] = {**details, "query_execution": metrics}
+        scanned_bytes = int(metrics["compressed_bytes_scanned"])
+        return QueryExecutionResult(
+            records=records,
+            actual_cost_units=max(1, (scanned_bytes + 8_388_607) // 8_388_608),
+            scanned_rows=int(metrics["rows_scanned"]),
+            scanned_bytes=scanned_bytes,
+        )
+
+    def _execute_intent_query(self, query_plan: Mapping[str, Any]) -> QueryExecutionResult:
+        """Search authorized observations from Intent terms, without a path fallback."""
+
+        arguments = query_plan["arguments"]
+        intent_query = arguments.get("intent_query")
+        if not isinstance(intent_query, Mapping):
+            raise ValueError("provider-backed query requires arguments.intent_query")
+        excluded = {str(item) for item in arguments.get("exclude_observation_refs", [])}
+        scope = query_plan["collection_scope"]
+        start = _parse_event_time(str(scope["start"]))
+        end = _parse_event_time(str(scope["end"]))
+        max_results = max(0, int(scope["max_results"]))
+        terms = self._query_terms(intent_query)
+        targets = [
+            str(item.get("canonical_value", "")).strip().lower()
+            for item in intent_query.get("target_entities", [])
+            if isinstance(item, Mapping) and str(item.get("canonical_value", "")).strip()
+        ]
+        scored: list[tuple[int, str, str, dict[str, Any]]] = []
+        for observation in self._dataset.observations:
+            if str(observation["ref"]) in excluded:
+                continue
+            timestamp = _parse_event_time(str(observation["timestamp"]))
+            if timestamp < start or timestamp > end:
+                continue
+            record = self._raw_record(observation, sanitize=True)
+            searchable = json.dumps(record, ensure_ascii=False, sort_keys=True).lower()
+            target_score = sum(5 for target in targets if target in searchable)
+            term_score = sum(1 for term in terms if term in searchable)
+            score = target_score + term_score
+            if score > 0:
+                scored.append(
+                    (score, str(observation["timestamp"]), str(observation["ref"]), record)
+                )
+        scored.sort(key=lambda item: (-item[0], item[1], item[2]))
+        records = [item[3] for item in scored[:max_results]]
+        self._scan_history.append(
+            {
+                "case_id": str(arguments.get("case_id", "")),
+                "canonical_round": int(arguments.get("canonical_round", 0)),
+                "intent_ref": str(intent_query.get("client_ref", "")),
+                "query_terms": sorted(terms),
+                "excluded_observation_count": len(excluded),
+                "matched_observation_refs": [item["observation_ref"] for item in records],
+            }
+        )
+        return QueryExecutionResult(
+            records=records,
+            actual_cost_units=1,
+            scanned_rows=len(self._dataset.observations),
+            scanned_bytes=len(json.dumps(self._dataset.observations, ensure_ascii=False)),
+        )
 
     @staticmethod
-    def _raw_record(observation: dict[str, Any]) -> dict[str, Any]:
+    def _query_terms(intent_query: Mapping[str, Any]) -> set[str]:
+        text = json.dumps(intent_query, ensure_ascii=False, sort_keys=True).lower()
+        stop_terms = {
+            "activity",
+            "canonical",
+            "direct",
+            "evidence",
+            "expected",
+            "follow",
+            "host",
+            "identify",
+            "investigate",
+            "observation",
+            "relation",
+            "service",
+            "source",
+            "target",
+            "time",
+        }
+        return {
+            term
+            for term in re.findall(r"[a-z0-9_./:-]+", text)
+            if len(term) >= 3 and term not in stop_terms and not term.isdigit()
+        }
+
+    def _frontier(self, round_no: int) -> dict[str, Any]:
+        for item in self._dataset.evidence_rounds:
+            if int(item["round_no"]) == round_no:
+                return dict(item)
+        raise ValueError(f"public dataset demo has no evidence frontier {round_no}")
+
+    def _observations(self, frontier: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
+        refs = {str(item) for item in frontier["observation_refs"]}
+        selected = tuple(item for item in self._dataset.observations if item["ref"] in refs)
+        if len(selected) != len(refs):
+            raise ValueError(f"scenario frontier has missing observation refs: {sorted(refs)}")
+        return selected
+
+    @staticmethod
+    def _raw_record(
+        observation: dict[str, Any], *, sanitize: bool = False
+    ) -> dict[str, Any]:
+        details = dict(observation["details"])
+        summary = str(observation["summary"])
+        if sanitize:
+            # These fields are benchmark annotations, not Provider observations.  They remain
+            # available to the post-run evaluator but must not shortcut the live investigation.
+            for key in ("real_entry", "branch_role"):
+                details.pop(key, None)
+            summary = summary.replace("The intended path", "Benchmark documentation")
+            summary = summary.replace("rather than intended pivots", "in the scenario topology")
         return {
             "observation_ref": observation["ref"],
             "timestamp": observation["timestamp"],
             "host": observation["host"],
             "event_id": observation["event_id"],
-            "summary": observation["summary"],
-            "details": observation["details"],
+            "summary": summary,
+            "details": details,
             "source": observation["source"],
             "layer": "ObservedFact",
         }
@@ -188,17 +441,161 @@ class PublicDatasetDemoGateway:
         dataset: PublicDatasetProjection,
         object_store: DemoFileObjectStore,
         strategy_version_ref: str,
+        provider_backed: bool = False,
     ) -> None:
         self._repository = repository
         self._dataset = dataset
         self._object_store = object_store
         self._strategy_version_ref = strategy_version_ref
+        self._provider_backed = provider_backed
         self._raw_cache = EphemeralRawCache()
         self._last_summary: dict[UUID, str] = {}
+        self._planning_outputs: dict[tuple[UUID, UUID], dict[str, Any]] = {}
+        self._model_visible_tasks: dict[UUID, list[dict[str, Any]]] = {}
 
     @property
     def raw_cache(self) -> EphemeralRawCache:
         return self._raw_cache
+
+    @property
+    def total_frontiers(self) -> int:
+        return len(self._dataset.evidence_rounds)
+
+    def model_visible_tasks(self, case_id: UUID) -> tuple[dict[str, Any], ...]:
+        return tuple(self._model_visible_tasks.get(case_id, []))
+
+    def _frontier(self, round_no: int) -> dict[str, Any]:
+        for item in self._dataset.evidence_rounds:
+            if int(item["round_no"]) == round_no:
+                return dict(item)
+        raise ValueError(f"scenario has no evidence frontier {round_no}")
+
+    def _remaining_frontiers(self, case_id: UUID) -> tuple[dict[str, Any], ...]:
+        case = dict(self._repository.case_snapshot(case_id))
+        graph = self._repository.canonical_graph_at_commit(
+            case_id, UUID(str(case["current_commit_id"]))
+        )
+        present = {
+            str(item.get("normalized_payload", {}).get("observation_ref"))
+            for item in graph["facts"]
+            if item.get("normalized_payload", {}).get("observation_ref")
+        }
+        return tuple(
+            dict(frontier)
+            for frontier in self._dataset.evidence_rounds
+            if not set(map(str, frontier["observation_refs"])).intersection(present)
+        )
+
+    def _admitted_observation_refs(self, case_id: UUID) -> set[str]:
+        case = dict(self._repository.case_snapshot(case_id))
+        graph = self._repository.canonical_graph_at_commit(
+            case_id, UUID(str(case["current_commit_id"]))
+        )
+        refs: set[str] = set()
+        for fact in graph["facts"]:
+            payload = fact.get("normalized_payload", {})
+            if payload.get("observation_ref"):
+                refs.add(str(payload["observation_ref"]))
+            refs.update(map(str, payload.get("observation_refs", [])))
+        return refs
+
+    def _remaining_observation_refs(self, case_id: UUID) -> tuple[str, ...]:
+        admitted = self._admitted_observation_refs(case_id)
+        return tuple(
+            str(item["ref"])
+            for item in self._dataset.observations
+            if str(item["ref"]) not in admitted
+        )
+
+    def _more_authorized_data(self, case_id: UUID) -> bool:
+        if self._provider_backed:
+            return bool(self._remaining_observation_refs(case_id))
+        return bool(self._remaining_frontiers(case_id))
+
+    @staticmethod
+    def _intent_terms(output: FrontierPlanningOutput) -> set[str]:
+        text_parts: list[str] = []
+        for intent in output.intents:
+            text_parts.extend(
+                [
+                    intent.client_ref,
+                    intent.relation_or_activity,
+                    intent.reason,
+                    *(item.canonical_value for item in intent.target_entities),
+                    *intent.expected_evidence_types,
+                ]
+            )
+        return {
+            term
+            for term in re.findall(r"[a-z0-9_./:-]+", " ".join(text_parts).lower())
+            if len(term) >= 3
+        }
+
+    def _compile_frontier(
+        self, case_id: UUID, output: FrontierPlanningOutput
+    ) -> dict[str, Any] | None:
+        remaining = self._remaining_frontiers(case_id)
+        if not remaining:
+            return None
+        intent_terms = self._intent_terms(output)
+
+        def score(frontier: Mapping[str, Any]) -> tuple[int, int]:
+            searchable = json.dumps(
+                {
+                    "title": frontier["title"],
+                    "relation_or_activity": frontier["relation_or_activity"],
+                    "target_entities": frontier["target_entities"],
+                    "expected_evidence_types": frontier["expected_evidence_types"],
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            ).lower()
+            overlap = sum(term in searchable for term in intent_terms)
+            return overlap, -int(frontier["round_no"])
+
+        return max(remaining, key=score)
+
+    def _observations_for_frontier(self, frontier: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
+        refs = {str(item) for item in frontier["observation_refs"]}
+        selected = tuple(item for item in self._dataset.observations if item["ref"] in refs)
+        if len(selected) != len(refs):
+            raise ValueError(f"scenario frontier has missing observation refs: {sorted(refs)}")
+        return selected
+
+    def _conclusion_ready(self, case_id: UUID) -> bool:
+        case = dict(self._repository.case_snapshot(case_id))
+        graph = self._repository.canonical_graph_at_commit(
+            case_id, UUID(str(case["current_commit_id"]))
+        )
+        fact_time = {str(item["fact_id"]): str(item["event_time"]) for item in graph["facts"]}
+        adjacency: dict[str, list[tuple[str, str]]] = {}
+        for relation in graph["relations"]:
+            support_refs = relation.get("support_fact_ids", [])
+            if not support_refs:
+                continue
+            adjacency.setdefault(str(relation["from_entity_id"]), []).append(
+                (
+                    str(relation["to_entity_id"]),
+                    fact_time[str(support_refs[0])],
+                )
+            )
+
+        def longest_from(node: str, visited: frozenset[str], previous_time: str | None) -> int:
+            return max(
+                (
+                    1 + longest_from(target, visited | {target}, event_time)
+                    for target, event_time in adjacency.get(node, [])
+                    if target not in visited
+                    and (previous_time is None or event_time >= previous_time)
+                ),
+                default=0,
+            )
+
+        longest = max(
+            (longest_from(node, frozenset({node}), None) for node in adjacency),
+            default=0,
+        )
+        return longest >= int(self._dataset.conclusion["minimum_relation_count"])
 
     def handlers(self) -> dict[str, Any]:
         return {
@@ -228,8 +625,19 @@ class PublicDatasetDemoGateway:
             "phase": case["sop_phase"],
             "commit_id": str(case["current_commit_id"]),
             "committed_evidence_rounds": rounds,
-            "minimum_evidence_rounds": MINIMUM_EVIDENCE_ROUNDS,
+            "available_evidence_frontiers": self.total_frontiers,
+            "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
+            "provider_backed": self._provider_backed,
+            "remaining_authorized_observations": len(
+                self._remaining_observation_refs(context.case_id)
+            ),
+            "budget": self._dataset.budget,
+            "conclusion_ready": self._conclusion_ready(context.case_id),
             "external_claim": self._dataset.alert,
+            "allowed_time_window": {
+                "start": str(case["allowed_time_start"]),
+                "end": str(case["allowed_time_end"]),
+            },
             "known_coverage_limits": list(self._dataset.limitations),
             "graph_counts": {
                 "entities": len(graph["entities"]),
@@ -237,49 +645,130 @@ class PublicDatasetDemoGateway:
                 "relations": len(graph["relations"]),
             },
         }
-        if rounds < MINIMUM_EVIDENCE_ROUNDS:
-            result["action_template"] = self._planning_template(context.case_id, rounds + 1)
-        else:
-            result["action_template"] = self._conclusion_request_template(context.case_id)
         return result
 
     def read_evidence_subgraph(
         self, payload: dict[str, Any], context: ActivationRuntimeContext
     ) -> dict[str, Any]:
         case = dict(self._repository.case_snapshot(context.case_id))
-        graph = dict(
-            self._repository.canonical_graph_at_commit(
-                context.case_id, UUID(str(case["current_commit_id"]))
+        graph = json.loads(
+            json.dumps(
+                self._repository.canonical_graph_at_commit(
+                    context.case_id, UUID(str(case["current_commit_id"]))
+                ),
+                default=str,
             )
         )
         graph["seed_entity_refs"] = payload["seed_entity_refs"]
-        graph["conclusion_candidate_template"] = self._conclusion_template(context.case_id, graph)
         return graph
 
     def read_raw_fragment(
         self, payload: dict[str, Any], context: ActivationRuntimeContext
     ) -> dict[str, Any]:
-        receipt_id = UUID(str(payload["receipt_id"]))
+        try:
+            receipt_id = UUID(str(payload["receipt_id"]))
+        except ValueError:
+            return {
+                "error": {
+                    "code": "INVALID_RECEIPT_ID",
+                    "message": "receipt_id must be a canonical UUID from receipts_for_case.",
+                },
+                "requested_receipt_id": str(payload["receipt_id"]),
+            }
         receipt = next(
-            item
-            for item in self._repository.receipts_for_case(context.case_id)
-            if item["receipt_id"] == receipt_id
+            (
+                item
+                for item in self._repository.receipts_for_case(context.case_id)
+                if item["receipt_id"] == receipt_id
+            ),
+            None,
         )
+        if receipt is None:
+            return {
+                "error": {
+                    "code": "UNKNOWN_RECEIPT_ID",
+                    "message": "receipt_id does not belong to this case.",
+                },
+                "requested_receipt_id": str(receipt_id),
+            }
         records = json.loads(self._object_store.get_internal(receipt["internal_object_locator"]))
+        valid_selectors: dict[str, int] = {}
+        for entry in receipt["record_index"]:
+            selector = str(entry["record_selector"])
+            parts = selector.split(":", maxsplit=1)
+            if len(parts) != 2 or parts[0] != "record":
+                continue
+            try:
+                index = int(parts[1])
+            except ValueError:
+                continue
+            if 0 <= index < len(records):
+                valid_selectors[selector] = index
+
         selected: dict[str, Any] = {}
+        invalid_selectors: list[str] = []
         for selector in payload["record_selectors"]:
-            index = int(str(selector).split(":", maxsplit=1)[1])
-            selected[str(selector)] = records[index]
+            requested = str(selector)
+            canonical = f"record:{requested}" if requested.isdigit() else requested
+            index = valid_selectors.get(canonical)
+            if index is None:
+                invalid_selectors.append(requested)
+                continue
+            selected[canonical] = records[index]
+        if invalid_selectors:
+            case = self._repository.case_snapshot(context.case_id)
+            self._repository.record_raw_evidence_access(
+                deployment_id=UUID(str(case["deployment_id"])),
+                case_id=context.case_id,
+                receipt_id=receipt_id,
+                actor_id=f"activation:{context.activation_id}",
+                purpose=str(payload["purpose"]),
+                record_selectors=[str(item) for item in payload["record_selectors"]],
+                field_paths=[str(item) for item in payload["field_paths"]],
+                result="DENIED",
+            )
+            return {
+                "error": {
+                    "code": "INVALID_RECORD_SELECTOR",
+                    "message": ("Use exact record_selector values from the receipt record_index."),
+                },
+                "receipt_id": str(receipt_id),
+                "requested_record_selectors": [str(item) for item in payload["record_selectors"]],
+                "invalid_record_selectors": invalid_selectors,
+                "valid_record_selectors": list(valid_selectors),
+            }
         content = json.dumps(selected, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        field_digests = {
-            f"{selector}:$.summary": canonical_digest(record["summary"])
-            for selector, record in selected.items()
-        }
+        field_digests: dict[str, str] = {}
+        for selector, record in selected.items():
+            for field_path in payload["field_paths"]:
+                path = str(field_path)
+                if not path.startswith("$."):
+                    continue
+                value: Any = record
+                valid = True
+                for part in path[2:].split("."):
+                    if not isinstance(value, Mapping) or part not in value:
+                        valid = False
+                        break
+                    value = value[part]
+                if valid:
+                    field_digests[f"{selector}:{path}"] = canonical_digest(value)
         fragment = self._raw_cache.put(
             activation_id=context.activation_id,
             receipt_id=receipt_id,
             content_json_string=content,
             field_digests=field_digests,
+        )
+        case = self._repository.case_snapshot(context.case_id)
+        self._repository.record_raw_evidence_access(
+            deployment_id=UUID(str(case["deployment_id"])),
+            case_id=context.case_id,
+            receipt_id=receipt_id,
+            actor_id=f"activation:{context.activation_id}",
+            purpose=str(payload["purpose"]),
+            record_selectors=[str(item) for item in payload["record_selectors"]],
+            field_paths=[str(item) for item in payload["field_paths"]],
+            result="ALLOWED",
         )
         context.pending_raw_handle = fragment.handle
         return {
@@ -299,7 +788,7 @@ class PublicDatasetDemoGateway:
             "asset_ref": payload["asset_ref"],
             "sections": payload["sections"],
             "semantics": {
-                "source": "Splunk attack_data direct Windows event envelopes",
+                "source": self._dataset.provenance["title"],
                 "fact_admission": "deterministic direct observation with Receipt binding",
             },
         }
@@ -314,22 +803,48 @@ class PublicDatasetDemoGateway:
                 "accepted": False,
                 "activation_directive": "CONTINUE",
                 "error_code": "PLANNING_DECISION_TOOL_MISMATCH",
-                "required_tool": GatewayToolName.REQUEST_CONCLUSION.value,
-                "action_template": self._conclusion_request_template(context.case_id),
+                "required_tool": (
+                    GatewayToolName.SUBMIT_INVESTIGATION_INTENTS.value
+                    if self._more_authorized_data(context.case_id)
+                    else GatewayToolName.REQUEST_CONCLUSION.value
+                ),
                 "committed_evidence_rounds": rounds,
+                "available_evidence_frontiers": self.total_frontiers,
             }
         rounds = self._repository.committed_round_count(context.case_id)
         next_round = rounds + 1
-        if next_round > MINIMUM_EVIDENCE_ROUNDS:
-            raise ValueError("minimum evidence rounds are complete; request conclusion")
+        frontier = (
+            None
+            if self._provider_backed
+            else self._compile_frontier(context.case_id, output)
+        )
+        if not self._provider_backed and frontier is None:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "NO_EVIDENCE_FRONTIERS_REMAIN",
+                "required_tool": GatewayToolName.REQUEST_CONCLUSION.value,
+                "committed_evidence_rounds": rounds,
+                "available_evidence_frontiers": self.total_frontiers,
+            }
         case = dict(self._repository.case_snapshot(context.case_id))
-        plan = self._query_plan(case, next_round)
+        plan = (
+            self._intent_query_plan(case, output, next_round)
+            if self._provider_backed
+            else self._query_plan(case, frontier or {}, next_round)
+        )
         action = dict(
             self._repository.plan_query(
                 context.activation_id,
                 plan,
                 expected_state_version=context.expected_state_version,
+                planning_output=output.model_dump(mode="json"),
+                model_invocation_id=context.current_model_invocation_id,
+                budget_limits={**self._dataset.budget, "actions": self._dataset.budget["calls"]},
             )
+        )
+        self._planning_outputs[(context.case_id, UUID(str(action["round_id"])))] = (
+            output.model_dump(mode="json")
         )
         state = dict(self._repository.case_snapshot(context.case_id))
         return {
@@ -341,6 +856,7 @@ class PublicDatasetDemoGateway:
             "canonical_phase": state["sop_phase"],
             "activation_directive": "YIELD",
             "reason_code": "WAITING_EXTERNAL",
+            "compiled_intent_ref": output.intents[0].client_ref,
         }
 
     def request_conclusion(
@@ -352,33 +868,36 @@ class PublicDatasetDemoGateway:
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
-                "error_code": "MINIMUM_EVIDENCE_ROUNDS_NOT_MET",
-                "required_tool": GatewayToolName.SUBMIT_INVESTIGATION_INTENTS.value,
-                "minimum_evidence_rounds": MINIMUM_EVIDENCE_ROUNDS,
+                "error_code": "PLANNING_DECISION_TOOL_MISMATCH",
+                "required_tool": (
+                    GatewayToolName.SUBMIT_INVESTIGATION_INTENTS.value
+                    if self._more_authorized_data(context.case_id)
+                    else GatewayToolName.REQUEST_CONCLUSION.value
+                ),
                 "committed_evidence_rounds": rounds,
-                "action_template": self._planning_template(context.case_id, rounds + 1),
+                "available_evidence_frontiers": self.total_frontiers,
             }
         rounds = self._repository.committed_round_count(context.case_id)
-        if rounds < MINIMUM_EVIDENCE_ROUNDS:
+        if not self._conclusion_ready(context.case_id):
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
-                "error_code": "MINIMUM_EVIDENCE_ROUNDS_NOT_MET",
+                "error_code": "INSUFFICIENT_CONNECTED_EVIDENCE",
                 "required_tool": GatewayToolName.SUBMIT_INVESTIGATION_INTENTS.value,
-                "minimum_evidence_rounds": MINIMUM_EVIDENCE_ROUNDS,
                 "committed_evidence_rounds": rounds,
-                "action_template": self._planning_template(context.case_id, rounds + 1),
+                "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
+                "remaining_authorized_observations": len(
+                    self._remaining_observation_refs(context.case_id)
+                ),
+                "minimum_relation_count": int(self._dataset.conclusion["minimum_relation_count"]),
             }
+        if rounds < 1:
+            raise ValueError("cannot request conclusion before at least one evidence frontier")
         state = dict(
             self._repository.request_conclusion(
                 context.activation_id,
                 expected_state_version=int(context.expected_state_version or -1),
-                minimum_rounds=MINIMUM_EVIDENCE_ROUNDS,
-            )
-        )
-        graph = dict(
-            self._repository.canonical_graph_at_commit(
-                context.case_id, UUID(str(state["current_commit_id"]))
+                minimum_rounds=1,
             )
         )
         return {
@@ -386,7 +905,7 @@ class PublicDatasetDemoGateway:
             "state_version": state["state_version"],
             "canonical_phase": state["sop_phase"],
             "activation_directive": "CONTINUE",
-            "conclusion_candidate_template": self._conclusion_template(context.case_id, graph),
+            "instruction": "Read the canonical subgraph and submit your own connected path.",
         }
 
     def submit_evidence_review(
@@ -395,21 +914,41 @@ class PublicDatasetDemoGateway:
         output = EvidenceReviewOutput.model_validate(payload)
         receipt = dict(self._repository.receipt_for_case(context.case_id))
         if receipt["receipt_id"] not in output.receipt_refs:
-            selectors = [item["record_selector"] for item in receipt["record_index"]]
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
                 "error_code": "CURRENT_RECEIPT_NOT_CITED",
-                "evidence_review_template": self._evidence_review_template(
-                    receipt["receipt_id"], selectors
-                ),
+                "required_receipt_id": str(receipt["receipt_id"]),
             }
-        graph = self._graph_delta(context.case_id, receipt)
+        if not output.observation_candidates and int(receipt["record_count"]) > 0:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "NO_BOUND_OBSERVATION_CANDIDATES",
+                "instruction": "Read the raw Receipt and submit directly bound observations.",
+            }
+        if output.observation_candidates:
+            try:
+                graph = self._graph_delta_from_review(context.case_id, receipt, output)
+            except ValueError as exc:
+                return {
+                    "accepted": False,
+                    "activation_directive": "CONTINUE",
+                    "error_code": "RAW_BINDING_REJECTED",
+                    "message": str(exc),
+                }
+        else:
+            graph = {"entities": [], "facts": [], "relations": []}
         commit_id = self._repository.commit_round(
             activation_id=context.activation_id,
             graph=graph,
             continue_investigation=True,
             expected_state_version=context.expected_state_version,
+            planning_output=self._planning_outputs.get(
+                (context.case_id, UUID(str(receipt["round_id"])))
+            ),
+            evidence_review_output=output.model_dump(mode="json"),
+            model_invocation_id=context.current_model_invocation_id,
         )
         rounds = self._repository.committed_round_count(context.case_id)
         state = dict(self._repository.case_snapshot(context.case_id))
@@ -422,10 +961,6 @@ class PublicDatasetDemoGateway:
             "activation_directive": "CONTINUE",
             "observed_facts_admitted": len(graph["facts"]),
         }
-        if rounds < MINIMUM_EVIDENCE_ROUNDS:
-            response["action_template"] = self._planning_template(context.case_id, rounds + 1)
-        else:
-            response["action_template"] = self._conclusion_request_template(context.case_id)
         return response
 
     def submit_conclusion(
@@ -438,31 +973,27 @@ class PublicDatasetDemoGateway:
                 context.case_id, UUID(str(case["current_commit_id"]))
             )
         )
-        expected = self._conclusion_template(context.case_id, graph)
-        expected_path = expected["entry_path_candidates"][0]
-        supplied = candidate.entry_path_candidates[0] if candidate.entry_path_candidates else None
-        supplied_entities = (
-            [str(item) for item in supplied.ordered_entity_refs] if supplied is not None else []
-        )
-        supplied_relations = (
-            [str(item) for item in supplied.ordered_relation_refs] if supplied is not None else []
-        )
-        if (
-            supplied is None
-            or supplied_entities != expected_path["ordered_entity_refs"]
-            or supplied_relations != expected_path["ordered_relation_refs"]
-        ):
+        if candidate.recommended_terminal is not InvestigationResult.SUCCEEDED:
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
-                "verifier_failures": ["PATH_DOES_NOT_MATCH_CANONICAL_EVIDENCE"],
-                "conclusion_candidate_template": expected,
+                "verifier_failures": ["DEMO_REQUIRES_A_PROVABLE_SUCCESS_PATH"],
             }
-        report, proof = self._verified_report(context.case_id, graph, candidate)
+        try:
+            report, proof = self._verified_report(context.case_id, graph, candidate)
+        except (KeyError, ValueError) as exc:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "verifier_failures": ["CANONICAL_PATH_VERIFICATION_FAILED"],
+                "message": str(exc),
+            }
         effect, _ = self._repository.enact_success(
             activation_id=context.activation_id,
             report=report,
             proof=proof,
+            conclusion_candidate=candidate.model_dump(mode="json"),
+            model_invocation_id=context.current_model_invocation_id,
         )
         self._repository.confirm_escalation(effect["effect_id"], "demo://no-external-side-effect")
         self._last_summary[context.case_id] = candidate.human_readable_summary
@@ -479,280 +1010,438 @@ class PublicDatasetDemoGateway:
     def task_for_activation(self, case_id: UUID) -> str:
         case = dict(self._repository.case_snapshot(case_id))
         phase = SopPhase(case["sop_phase"])
+        if phase is SopPhase.BOOTSTRAP:
+            phase = SopPhase.PLANNING
+        rounds = self._repository.committed_round_count(case_id)
         base: dict[str, Any] = {
-            "objective": "Investigate Example Service through at least two evidence rounds",
+            "objective": self._dataset.provenance["investigation_question"],
             "case_id": str(case_id),
             "canonical_phase": phase.value,
             "state_version": case["state_version"],
-            "committed_evidence_rounds": self._repository.committed_round_count(case_id),
-            "minimum_evidence_rounds": MINIMUM_EVIDENCE_ROUNDS,
+            "committed_evidence_rounds": rounds,
+            "available_evidence_frontiers": self.total_frontiers,
+            "remaining_evidence_frontiers": len(self._remaining_frontiers(case_id)),
+            "investigation_mode": (
+                "MODEL_INTENT_PROVIDER_QUERY" if self._provider_backed else "OFFLINE_REGRESSION"
+            ),
+            "budget": self._dataset.budget,
+            "external_claim_ref": self._dataset.alert["ref"],
+            "strategy_version_ref": self._strategy_version_ref,
+            "allowed_time_window": {
+                "start": str(case["allowed_time_start"]),
+                "end": str(case["allowed_time_end"]),
+            },
+            "known_coverage_limits": list(self._dataset.limitations),
         }
         if phase is SopPhase.PLANNING:
-            rounds = int(base["committed_evidence_rounds"])
-            base["action_template"] = (
-                self._planning_template(case_id, rounds + 1)
-                if rounds < MINIMUM_EVIDENCE_ROUNDS
-                else self._conclusion_request_template(case_id)
+            base["instruction"] = (
+                "Call get_case_snapshot, inspect current evidence if needed, then independently "
+                "propose one high-value Intent or request conclusion when the graph is sufficient. "
+                "Do not repeat an identical canonical read: an empty graph at round zero is "
+                "expected and is sufficient context for submitting the first Intent."
             )
         elif phase is SopPhase.REVIEWING:
             receipt = dict(self._repository.receipt_for_case(case_id))
             selectors = [item["record_selector"] for item in receipt["record_index"]]
             base["receipt_id"] = str(receipt["receipt_id"])
             base["record_selectors"] = selectors
-            base["evidence_review_template"] = self._evidence_review_template(
-                receipt["receipt_id"], selectors
+            base["asset_source"] = {
+                "mode": receipt["asset_source_mode"],
+                "asset_ref": receipt["asset_version_or_candidate_digest"],
+                "digest_or_version": receipt["asset_version_or_candidate_digest"],
+            }
+            base["submitted_planning_output"] = self._planning_outputs.get(
+                (case_id, UUID(str(receipt["round_id"])))
+            )
+            base["instruction"] = (
+                "Read every listed selector with read_raw_evidence_fragment before submitting "
+                "EvidenceReviewOutput. Derive candidates yourself and cite exact field digests."
             )
         elif phase is SopPhase.CONCLUDING:
-            graph = dict(
-                self._repository.canonical_graph_at_commit(
-                    case_id, UUID(str(case["current_commit_id"]))
-                )
+            base["instruction"] = (
+                "Read the canonical evidence subgraph, choose a connected primary path, cite its "
+                "facts and Receipts, and state limitations without using hidden ground truth."
             )
-            base["conclusion_candidate_template"] = self._conclusion_template(case_id, graph)
+        self._model_visible_tasks.setdefault(case_id, []).append(dict(base))
         return (
-            "Execute the current canonical phase. Copy the supplied template exactly into the "
-            "matching Gateway semantic-action Tool. Continue from accepted Gateway responses and "
-            "do not finish early. TRUSTED_DEMO_TASK="
-            + json.dumps(base, ensure_ascii=False, sort_keys=True, default=str)
+            "Execute the current canonical phase using only canonical reads and Receipt-bound raw "
+            "evidence. The Host will not provide answer templates. Continue from accepted Gateway "
+            "responses and do not finish early. "
+            "TRUSTED_DEMO_TASK=" + json.dumps(base, ensure_ascii=False, sort_keys=True, default=str)
         )
 
-    def _planning_template(self, case_id: UUID, round_no: int) -> dict[str, Any]:
-        gap_id = uuid5(case_id, f"gap:round:{round_no}")
-        relation = (
-            "Establish service creation and unquoted ImagePath configuration"
-            if round_no == 1
-            else "Verify service start and path-prefix executable resolution under SYSTEM"
+    def _intent_query_plan(
+        self, case: dict[str, Any], output: FrontierPlanningOutput, canonical_round_no: int
+    ) -> dict[str, Any]:
+        """Compile model-authored Intent into a bounded Provider search, not a scenario round."""
+
+        if self._dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+            return self._dedale_intent_query_plan(case, output, canonical_round_no)
+
+        primary = output.intents[0]
+        entities = sorted(
+            {
+                str(entity.canonical_value)
+                for intent in output.intents
+                for entity in intent.target_entities
+            }
         )
-        return {
-            "contract_version": "frontier-planning-output.v1",
-            "decision": "PROPOSE_INTENTS",
-            "branch_assessments": [],
-            "intents": [
-                {
-                    "client_ref": f"dataset-round-{round_no}",
-                    "gap_ref": str(gap_id),
-                    "target_entities": [
-                        {
-                            "entity_type": "HOST",
-                            "canonical_value": "win-dc-533.attackrange.local",
-                            "source_ref": "alert:new-service",
-                        }
-                    ],
-                    "relation_or_activity": relation,
-                    "time_semantics": {
-                        "start": "2020-12-09T11:20:00Z",
-                        "end": "2020-12-09T11:23:00Z",
-                        "anchor_refs": ["alert:new-service"],
-                    },
-                    "expected_evidence_types": ["WINDOWS_EVENT"],
-                    "reason": f"Fill the bounded public-dataset evidence gap for round {round_no}",
-                    "priority": 100 - round_no,
-                    "narrowing_parent_intent_ref": None,
-                    "narrowing_claim": {
-                        "narrowed_dimensions": [],
-                        "unchanged_dimensions": ["TIME", "ENTITIES", "RESULT_SCALE"],
-                    },
-                }
-            ],
-            "conclusion_request": None,
-        }
-
-    def _conclusion_request_template(self, case_id: UUID) -> dict[str, Any]:
-        return {
-            "contract_version": "frontier-planning-output.v1",
-            "decision": "REQUEST_CONCLUSION",
-            "branch_assessments": [],
-            "intents": [],
-            "conclusion_request": {
-                "reason": (
-                    "Two bounded evidence rounds are committed and the cross-round path is testable"
-                ),
-                "candidate_statuses": ["SUCCEEDED", "INCONCLUSIVE"],
-                "focus_gap_refs": [str(uuid5(case_id, "gap:round:2"))],
-            },
-        }
-
-    @staticmethod
-    def _evidence_review_template(receipt_id: UUID, selectors: list[str]) -> dict[str, Any]:
-        return {
-            "contract_version": "evidence-review-output.v1",
-            "receipt_refs": [str(receipt_id)],
-            "observation_candidates": [],
-            "external_claim_candidates": [],
-            "semantic_inferences": [],
-            "coverage": {"reviewed_record_selectors": selectors, "skipped": []},
-        }
-
-    def _query_plan(self, case: dict[str, Any], round_no: int) -> dict[str, Any]:
+        max_results = min(
+            _integer_env("INVST_PROVIDER_QUERY_MAX_RESULTS", 5),
+            len(self._dataset.observations),
+        )
         return {
             "contract_version": "compiled-query-plan.v1",
-            "capability_ref": "splunk.attack_data.read_events",
+            "capability_ref": (
+                self._dataset.provenance["id"].replace("-", "_")
+                + ".search_authorized_observations"
+            ),
             "schema_fingerprint": "d" * 64,
             "read_only_proof": {
-                "declaration_ref": "dataset:apache-2.0:local-cache",
+                "declaration_ref": (
+                    f"dataset:{self._dataset.provenance['id']}:read-only-provider-baseline"
+                ),
                 "verdict": "VERIFIED",
             },
-            "arguments": {"dataset_round": round_no},
+            "arguments": {
+                "intent_query": primary.model_dump(mode="json"),
+                "supporting_intents": [
+                    item.model_dump(mode="json") for item in output.intents[1:]
+                ],
+                "exclude_observation_refs": sorted(
+                    self._admitted_observation_refs(UUID(str(case["case_id"])))
+                ),
+                "canonical_round": canonical_round_no,
+                "case_id": str(case["case_id"]),
+            },
             "collection_scope": {
-                "entities": ["win-dc-533.attackrange.local", "Example Service"],
+                "entities": entities,
                 "start": str(case["allowed_time_start"]),
                 "end": str(case["allowed_time_end"]),
                 "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
-                "max_results": ROUND_SIZE,
+                "max_results": max_results,
             },
             "estimated_usage": {
                 "calls": 1,
-                "rows": ROUND_SIZE,
-                "bytes": 65536,
-                "cost_units": 0,
+                "rows": len(self._dataset.observations),
+                "bytes": 262_144,
+                "cost_units": 1,
             },
         }
 
-    def _graph_delta(self, case_id: UUID, receipt: dict[str, Any]) -> dict[str, list[Any]]:
-        round_no = int(receipt["round_no"])
-        observations = self._dataset.observations[
-            (round_no - 1) * ROUND_SIZE : round_no * ROUND_SIZE
-        ]
+    def _dedale_intent_query_plan(
+        self, case: dict[str, Any], output: FrontierPlanningOutput, canonical_round_no: int
+    ) -> dict[str, Any]:
+        primary = output.intents[0]
+        filters: dict[str, list[str]] = {
+            "hosts": [],
+            "ips": [],
+            "processes": [],
+            "usernames": [],
+            "event_types": [],
+            "text_terms": [],
+            "partition_hosts": [],
+        }
+        type_to_filter = {
+            EntityType.HOST: "hosts",
+            EntityType.IP: "ips",
+            EntityType.PROCESS: "processes",
+            EntityType.ACCOUNT: "usernames",
+        }
+        for intent in output.intents:
+            for entity in intent.target_entities:
+                field = type_to_filter.get(entity.entity_type)
+                if field is not None and entity.canonical_value not in filters[field]:
+                    filters[field].append(entity.canonical_value)
+        if filters["processes"] or filters["usernames"]:
+            sources = ["system_logs_labels", "system_logs_syslog"]
+        elif filters["hosts"] and filters["ips"]:
+            sources = ["zeek_orange_dmz", "system_logs_labels", "system_logs_syslog"]
+        elif filters["ips"]:
+            sources = [
+                "cicflowmeter_orange_dmz",
+                "cicflowmeter_orange_servers",
+                "zeek_orange_dmz",
+                "suricata_alerts",
+                "system_logs_syslog",
+            ]
+        else:
+            sources = ["system_logs_labels", "system_logs_syslog", "zeek_orange_dmz"]
+        field_query: dict[str, Any] = {
+            "sources": sources,
+            "start": primary.time_semantics.start.isoformat(),
+            "end": primary.time_semantics.end.isoformat(),
+            **filters,
+            "max_results": _integer_env("INVST_PROVIDER_QUERY_MAX_RESULTS", 5),
+            "max_compressed_bytes": _dedale_scan_limit(),
+        }
+        return {
+            "contract_version": "compiled-query-plan.v1",
+            "capability_ref": "dedale_apt_2_5g.search_raw_partitions",
+            "schema_fingerprint": "d" * 64,
+            "read_only_proof": {
+                "declaration_ref": "dataset:dedale-apt-2.5g:model-intent-read-only-field-query",
+                "verdict": "VERIFIED",
+            },
+            "arguments": {
+                "field_query": field_query,
+                "intent_query": primary.model_dump(mode="json"),
+                "supporting_intents": [
+                    item.model_dump(mode="json") for item in output.intents[1:]
+                ],
+                "exclude_observation_refs": sorted(
+                    self._admitted_observation_refs(UUID(str(case["case_id"])))
+                ),
+                "canonical_round": canonical_round_no,
+                "case_id": str(case["case_id"]),
+                "query_ref": primary.client_ref,
+            },
+            "collection_scope": {
+                "entities": [
+                    value
+                    for field in ("hosts", "ips", "processes", "usernames")
+                    for value in filters[field]
+                ],
+                "start": field_query["start"],
+                "end": field_query["end"],
+                "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
+                "max_results": field_query["max_results"],
+            },
+            "estimated_usage": {
+                "calls": 1,
+                "rows": 5_000_000,
+                "bytes": int(field_query["max_compressed_bytes"] or 2_147_483_648),
+                "cost_units": max(
+                    1,
+                    (int(field_query["max_compressed_bytes"] or 536_870_912) + 8_388_607)
+                    // 8_388_608,
+                ),
+            },
+        }
+
+    def _query_plan(
+        self, case: dict[str, Any], frontier: Mapping[str, Any], canonical_round_no: int
+    ) -> dict[str, Any]:
+        if self._dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+            return self._dedale_query_plan(case, frontier, canonical_round_no)
+        observations = self._observations_for_frontier(frontier)
+        entities = [str(item["canonical_value"]) for item in frontier["target_entities"]]
+        return {
+            "contract_version": "compiled-query-plan.v1",
+            "capability_ref": (
+                self._dataset.provenance["id"].replace("-", "_") + ".read_scenario_evidence"
+            ),
+            "schema_fingerprint": "d" * 64,
+            "read_only_proof": {
+                "declaration_ref": (
+                    f"dataset:{self._dataset.provenance['id']}:read-only-local-projection"
+                ),
+                "verdict": "VERIFIED",
+            },
+            "arguments": {
+                "dataset_round": int(frontier["round_no"]),
+                "canonical_round": canonical_round_no,
+                "case_id": str(case["case_id"]),
+            },
+            "collection_scope": {
+                "entities": entities,
+                "start": str(case["allowed_time_start"]),
+                "end": str(case["allowed_time_end"]),
+                "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
+                "max_results": len(observations),
+            },
+            "estimated_usage": {
+                "calls": 1,
+                "rows": len(observations),
+                "bytes": 65536,
+                "cost_units": 1,
+            },
+        }
+
+    def _dedale_query_plan(
+        self, case: dict[str, Any], frontier: Mapping[str, Any], canonical_round_no: int
+    ) -> dict[str, Any]:
+        raw_query = frontier.get("query")
+        if not isinstance(raw_query, Mapping):
+            raise ValueError("DEDALE evidence frontier requires a field query")
+        field_query: dict[str, Any] = {
+            str(key): list(value) if isinstance(value, tuple) else value
+            for key, value in raw_query.items()
+        }
+        start = str(field_query.get("start") or case["allowed_time_start"])
+        end = str(field_query.get("end") or case["allowed_time_end"])
+        max_results = int(field_query.get("max_results", 5))
+        field_query["start"] = start
+        field_query["end"] = end
+        field_query["max_results"] = max_results
+        field_query.setdefault("max_compressed_bytes", _dedale_scan_limit())
+        return {
+            "contract_version": "compiled-query-plan.v1",
+            "capability_ref": "dedale_apt_2_5g.search_raw_partitions",
+            "schema_fingerprint": "d" * 64,
+            "read_only_proof": {
+                "declaration_ref": "dataset:dedale-apt-2.5g:read-only-field-query",
+                "verdict": "VERIFIED",
+            },
+            "arguments": {
+                "field_query": field_query,
+                "query_ref": str(frontier["client_ref"]),
+                "canonical_round": canonical_round_no,
+                "case_id": str(case["case_id"]),
+            },
+            "collection_scope": {
+                "entities": [
+                    str(item["canonical_value"]) for item in frontier["target_entities"]
+                ],
+                "start": start,
+                "end": end,
+                "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
+                "max_results": max_results,
+            },
+            "estimated_usage": {
+                "calls": 1,
+                "rows": 5_000_000,
+                "bytes": int(field_query["max_compressed_bytes"] or 2_147_483_648),
+                "cost_units": max(
+                    1,
+                    (
+                        int(field_query["max_compressed_bytes"] or 536_870_912)
+                        + 8_388_607
+                    )
+                    // 8_388_608,
+                ),
+            },
+        }
+
+    def _graph_delta_from_review(
+        self,
+        case_id: UUID,
+        receipt: dict[str, Any],
+        output: EvidenceReviewOutput,
+    ) -> dict[str, list[Any]]:
+        records = json.loads(self._object_store.get_internal(receipt["internal_object_locator"]))
+        record_by_selector = {f"record:{index}": value for index, value in enumerate(records)}
+
+        def bound_value(binding: Any) -> Any:
+            if binding.receipt_id != receipt["receipt_id"]:
+                raise ValueError("raw binding cites a Receipt outside the current review")
+            record = record_by_selector.get(binding.record_selector)
+            if record is None:
+                raise ValueError(f"unknown raw record selector: {binding.record_selector}")
+            if not binding.field_path.startswith("$."):
+                raise ValueError(f"unsupported raw field path: {binding.field_path}")
+            value: Any = record
+            for part in binding.field_path[2:].split("."):
+                if not isinstance(value, Mapping) or part not in value:
+                    raise ValueError(f"raw field path does not exist: {binding.field_path}")
+                value = value[part]
+            if canonical_digest(value) != binding.raw_value_digest:
+                raise ValueError(
+                    f"raw value digest mismatch for {binding.record_selector}:{binding.field_path}"
+                )
+            return value
+
+        for candidate in output.observation_candidates:
+            event_time_value = bound_value(candidate.event_time_binding)
+            if str(event_time_value) != candidate.event_time:
+                raise ValueError("candidate event_time does not equal its bound raw value")
+            for entity in candidate.entities:
+                for binding in entity.bindings:
+                    bound_value(binding)
+            for attribute in candidate.attributes:
+                for binding in attribute.bindings:
+                    bound_value(binding)
+            for relation in candidate.observed_relations:
+                for binding in relation.bindings:
+                    bound_value(binding)
+
         case = dict(self._repository.case_snapshot(case_id))
+        entities_by_id: dict[UUID, dict[str, Any]] = {}
         facts: list[dict[str, Any]] = []
-        for index, observation in enumerate(observations):
+        relations: list[dict[str, Any]] = []
+        for candidate in output.observation_candidates:
+            candidate_bindings = [
+                candidate.event_time_binding,
+                *(binding for entity in candidate.entities for binding in entity.bindings),
+                *(binding for attribute in candidate.attributes for binding in attribute.bindings),
+                *(
+                    binding
+                    for relation in candidate.observed_relations
+                    for binding in relation.bindings
+                ),
+            ]
+            observation_refs = {
+                str(record_by_selector[binding.record_selector]["observation_ref"])
+                for binding in candidate_bindings
+            }
+            observation_ref = sorted(observation_refs)[0]
+            fact_id = uuid5(case_id, f"review-fact:{candidate.candidate_ref}")
             facts.append(
                 {
-                    "fact_id": self._fact_id(case_id, observation["ref"]),
+                    "fact_id": fact_id,
                     "case_id": case_id,
-                    "fact_type": (
-                        "PROCESS_EVENT"
-                        if observation["ref"].startswith("fact:sysmon")
-                        else "OTHER_OBSERVED_EVENT"
-                    ),
-                    "event_time": self._event_time(observation["timestamp"]),
+                    "fact_type": candidate.fact_type.value,
+                    "event_time": self._event_time(candidate.event_time),
                     "normalized_payload": {
-                        "observation_ref": observation["ref"],
-                        "host": observation["host"],
-                        "event_id": observation["event_id"],
-                        "summary": observation["summary"],
-                        "details": observation["details"],
-                        "source": observation["source"],
+                        "observation_ref": observation_ref,
+                        "observation_refs": sorted(observation_refs),
+                        "candidate_ref": candidate.candidate_ref,
+                        "attributes": [
+                            item.model_dump(mode="json") for item in candidate.attributes
+                        ],
+                        "normalization_note": candidate.normalization_note,
                     },
                     "receipt_id": receipt["receipt_id"],
                     "asset_source_mode": receipt["asset_source_mode"],
                     "asset_source_ref": receipt["asset_version_or_candidate_digest"],
                     "binding": {
                         "binding_index": 0,
-                        "field_name": "summary",
-                        "receipt_id": receipt["receipt_id"],
-                        "record_selector": f"record:{index}",
-                        "field_path": "$.summary",
-                        "raw_value_digest": canonical_digest(observation["summary"]),
+                        "field_name": "event_time",
+                        **candidate.event_time_binding.model_dump(mode="json"),
                     },
                 }
             )
-        relation_specs = (
-            [
-                ("process:cmd-4420", "file:windows-service", "WROTE", "fact:sysmon:8399"),
-            ]
-            if round_no == 1
-            else [
-                (
-                    "file:windows-service",
-                    "process:program-3612",
-                    "RESOLVED_TO",
-                    "fact:sysmon:8433",
-                ),
-                (
-                    "process:program-3612",
-                    "account:system",
-                    "AUTHENTICATED_AS",
-                    "fact:sysmon:8433",
-                ),
-            ]
-        )
-        entity_refs = {item for spec in relation_specs for item in spec[:2]}
-        node_by_ref = {node["ref"]: node for node in self._dataset.nodes}
-        type_map = {"FILE": "FILE", "PROCESS": "PROCESS", "ACCOUNT": "ACCOUNT"}
-        entities = [
-            {
-                "entity_id": self._entity_id(case_id, ref),
-                "case_id": case_id,
-                "deployment_id": case["deployment_id"],
-                "entity_type": type_map[node_by_ref[ref]["type"]],
-                "display_value": node_by_ref[ref]["label"],
-                "canonical_key_digest": canonical_digest(
-                    [node_by_ref[ref]["type"], node_by_ref[ref]["label"]]
-                ),
-            }
-            for ref in sorted(entity_refs)
-        ]
-        relations = [
-            {
-                "relation_id": self._relation_id(case_id, source, target, relation_type),
-                "case_id": case_id,
-                "from_entity_id": self._entity_id(case_id, source),
-                "to_entity_id": self._entity_id(case_id, target),
-                "relation_type": relation_type,
-                "support_fact_id": self._fact_id(case_id, fact_ref),
-            }
-            for source, target, relation_type, fact_ref in relation_specs
-        ]
-        return {"entities": entities, "facts": facts, "relations": relations}
-
-    def _conclusion_template(self, case_id: UUID, graph: dict[str, Any]) -> dict[str, Any]:
-        del graph
-        entity_refs = [
-            "process:cmd-4420",
-            "file:windows-service",
-            "process:program-3612",
-            "account:system",
-        ]
-        relation_specs = [
-            ("process:cmd-4420", "file:windows-service", "WROTE"),
-            ("file:windows-service", "process:program-3612", "RESOLVED_TO"),
-            ("process:program-3612", "account:system", "AUTHENTICATED_AS"),
-        ]
-        fact_refs = ["fact:sysmon:8399", "fact:sysmon:8433", "fact:sysmon:8433"]
-        receipts = [str(item["receipt_id"]) for item in self._repository.receipts_for_case(case_id)]
-        path_ref = "path:example-service-unquoted-resolution"
-        return {
-            "contract_version": "case-conclusion-output.v1",
-            "recommended_terminal": "SUCCEEDED",
-            "strategy_version_ref": self._strategy_version_ref,
-            "entry_path_candidates": [
-                {
-                    "path_ref": path_ref,
-                    "ordered_entity_refs": [
-                        str(self._entity_id(case_id, ref)) for ref in entity_refs
-                    ],
-                    "ordered_relation_refs": [
-                        str(self._relation_id(case_id, *spec)) for spec in relation_specs
-                    ],
-                    "observed_fact_refs": [str(self._fact_id(case_id, ref)) for ref in fact_refs],
-                    "receipt_refs": receipts,
-                    "alert_link_refs": ["alert:new-service"],
-                    "entry_entity_ref": str(self._entity_id(case_id, entity_refs[0])),
-                    "target_entity_refs": [str(self._entity_id(case_id, entity_refs[-1]))],
-                    "ranking_factors": {
-                        "evidence_completeness": "HIGH",
-                        "alert_relevance": "HIGH",
-                        "explanatory_power": "HIGH",
+            candidate_entity_ids: list[UUID] = []
+            for entity in candidate.entities:
+                entity_id = uuid5(
+                    case_id,
+                    f"entity:{entity.entity_type.value}:{entity.canonical_value.strip().lower()}",
+                )
+                candidate_entity_ids.append(entity_id)
+                entities_by_id.setdefault(
+                    entity_id,
+                    {
+                        "entity_id": entity_id,
+                        "case_id": case_id,
+                        "deployment_id": case["deployment_id"],
+                        "entity_type": entity.entity_type.value,
+                        "display_value": entity.canonical_value,
+                        "canonical_key_digest": canonical_digest(
+                            [entity.entity_type.value, entity.canonical_value.strip().lower()]
+                        ),
                     },
-                    "limitations": list(self._dataset.limitations),
-                }
-            ],
-            "recommended_primary_path_ref": path_ref,
-            "excluded_branches": [],
-            "remaining_gaps": [
-                {
-                    "gap_ref": str(uuid5(case_id, "gap:initial-access")),
-                    "description": "No network perimeter or initial-access telemetry is present",
-                    "verifiable": False,
-                }
-            ],
-            "block_reason": {"scope": None, "code": None, "refs": []},
-            "human_readable_summary": (
-                "Two Receipt-backed evidence rounds establish that cmd.exe wrote the service file, "
-                "the unquoted path resolved to C:\\program.exe, and that process ran as SYSTEM. "
-                "The attack-range data cannot prove a real intrusion or initial-access origin."
-            ),
+                )
+            for relation_index, relation in enumerate(candidate.observed_relations):
+                from_id = candidate_entity_ids[relation.from_entity_index]
+                to_id = candidate_entity_ids[relation.to_entity_index]
+                relation_type = relation.relation_type.value
+                relations.append(
+                    {
+                        "relation_id": uuid5(
+                            case_id,
+                            f"review-relation:{candidate.candidate_ref}:{relation_index}",
+                        ),
+                        "case_id": case_id,
+                        "from_entity_id": from_id,
+                        "to_entity_id": to_id,
+                        "relation_type": relation_type,
+                        "support_fact_id": fact_id,
+                    }
+                )
+        return {
+            "entities": list(entities_by_id.values()),
+            "facts": facts,
+            "relations": relations,
         }
 
     def _verified_report(
@@ -804,7 +1493,7 @@ class PublicDatasetDemoGateway:
             relations=relations,
             facts=facts,
             receipt_ids=receipt_ids,
-            minimum_relation_count=3,
+            minimum_relation_count=int(self._dataset.conclusion["minimum_relation_count"]),
         )
         if not verification.valid:
             raise ValueError(
@@ -870,6 +1559,25 @@ class PublicDatasetDemoGateway:
             return datetime.strptime(value, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=UTC)
         return datetime.fromisoformat(value).replace(tzinfo=UTC)
 
+    @staticmethod
+    def _fact_type(observation: Mapping[str, Any]) -> str:
+        text = (
+            str(observation["ref"])
+            + " "
+            + str(observation["event_id"])
+            + " "
+            + str(observation["summary"])
+        ).lower()
+        if "marker" in text or "file" in text or "backdoor" in text:
+            return "FILE_EVENT"
+        if "credential" in text or "authenticat" in text:
+            return "IDENTITY_EVENT"
+        if "pivot" in text or "network" in text or "bridge" in text or "reach" in text:
+            return "NETWORK_EVENT"
+        if "rce" in text or "service" in text or "process" in text:
+            return "PROCESS_EVENT"
+        return "OTHER_OBSERVED_EVENT"
+
 
 class PublicDatasetDemoRuntime:
     """Run bounded Deep Agent activations around durable PostgreSQL wakeups."""
@@ -882,12 +1590,40 @@ class PublicDatasetDemoRuntime:
         provider_key: str,
         project_root: Path,
     ) -> None:
+        self.provider_key = provider_key
+        self.provider_backed = not provider_key.lower().startswith("offlinedemochatmodel:")
         apply_migrations(dsn)
-        self.repository = PostgresCanonicalRepository(dsn)
+        self.repository = PostgresCanonicalRepository(
+            dsn,
+            deployment_token_limit=(
+                _integer_env("INVST_PROVIDER_DEPLOYMENT_TOKEN_LIMIT", 8_388_608)
+                if self.provider_backed
+                else 1_048_576
+            ),
+            case_token_limit=(
+                _integer_env("INVST_PROVIDER_CASE_TOKEN_LIMIT", 2_097_152)
+                if self.provider_backed
+                else 262_144
+            ),
+        )
         self.dataset = load_public_dataset()
+        self.activation_model_steps = _integer_env("INVST_DEMO_ACTIVATION_MODEL_STEPS", 32)
+        self.activation_tool_calls = _integer_env("INVST_DEMO_ACTIVATION_TOOL_CALLS", 64)
+        self.activation_wall_time_ms = _integer_env(
+            "INVST_DEMO_ACTIVATION_WALL_TIME_MS", 900_000
+        )
+        self.input_token_limit = _integer_env("INVST_DEMO_INPUT_TOKEN_LIMIT", 65_536)
+        self.output_token_limit = _integer_env("INVST_DEMO_OUTPUT_TOKEN_LIMIT", 8_192)
+        strategy_revision = "v6-raw-query-provider" if self.provider_backed else "v3-raw-query"
+        self._strategy_version_ref = (
+            f"{self.dataset.provenance['id']}-frontier-budget-{strategy_revision}"
+        )
         active = self.repository.active_approved_fixture()
         if active is None:
-            self.fixture = self._fixture()
+            self.fixture = self._fixture(None)
+            self.repository.seed_approved_fixture(self.fixture)
+        elif str(active["strategy_version_ref"]) != self._strategy_version_ref:
+            self.fixture = self._fixture(active)
             self.repository.seed_approved_fixture(self.fixture)
         else:
             self.fixture = DemoApprovedFixture(
@@ -903,25 +1639,63 @@ class PublicDatasetDemoRuntime:
             repository=self.repository,
             dataset=self.dataset,
             object_store=self.object_store,
-            strategy_version_ref=self.fixture.strategy_version_ref,
+            strategy_version_ref=self._strategy_version_ref,
+            provider_backed=self.provider_backed,
+        )
+        self.max_scheduler_steps = max(
+            _integer_env("INVST_DEMO_MAX_SCHEDULER_STEPS", DEFAULT_MAX_SCHEDULER_STEPS),
+            self.gateway.total_frontiers * 4 + 8,
+        )
+        budget = self.dataset.budget
+        self.readonly_provider = PublicDatasetReadonlyProvider(
+            self.dataset, provider_backed=self.provider_backed
         )
         self.query_worker = QueryWorker(
             self.repository,
-            PublicDatasetReadonlyProvider(self.dataset),
+            self.readonly_provider,
             self.object_store,
             FakeKms(),
+            budget=PostgresQueryBudgetController(
+                PostgresBudgetLedger(dsn),
+                case_limits={
+                    BudgetResource.CALLS: int(budget["calls"]),
+                    BudgetResource.ROWS: int(budget["rows"]),
+                    BudgetResource.BYTES: int(budget["bytes"]),
+                    BudgetResource.COST_UNITS: int(budget["cost_units"]),
+                },
+            ),
             owner="public-dataset-demo-worker",
         )
-        self.audit_sink = ModelAuditSink()
+        self.audit_sink = ModelAuditSink(self.repository.record_model_invocation)
         self.harness = AlertTracingHarness(
             model=model,
             provider_key=provider_key,
-            executor=GatewayToolExecutor(self.gateway.handlers()),
+            executor=GatewayToolExecutor(
+                self.gateway.handlers(),
+                required_tools={
+                    tool
+                    for phase in (SopPhase.PLANNING, SopPhase.REVIEWING, SopPhase.CONCLUDING)
+                    for tool in GATEWAY_TOOLS_BY_PHASE[phase]
+                },
+            ),
             prompts=MultiRoundDemoPromptBundle.load(),
             raw_cache=self.gateway.raw_cache,
             audit_sink=self.audit_sink,
         )
         self.runner = DeepAgentActivationRunner(self.harness, self.gateway.raw_cache)
+        self.checkpoints = BoundaryCheckpointStore()
+        self.activation_scheduler = ActivationScheduler(
+            self.repository,
+            None,
+            self.checkpoints,
+            owner="public-dataset-demo-scheduler",
+            program=DeepAgentActivationProgram(
+                self.runner,
+                context_factory=self._activation_context,
+                task_factory=self.gateway.task_for_activation,
+            ),
+            retryable_error=_is_retryable_model_error,
+        )
         self._lock = RLock()
 
     @classmethod
@@ -940,89 +1714,273 @@ class PublicDatasetDemoRuntime:
             raise RuntimeError("INVST_DEMO_POSTGRES_DSN cannot be empty")
         return cls(dsn=dsn, model=model, provider_key=provider_key, project_root=project_root)
 
-    def investigate(self, *, thread_id: str, user_question: str) -> DemoInvestigationResult:
+    @property
+    def alert_ref(self) -> str:
+        return str(self.dataset.alert["ref"])
+
+    @property
+    def provider_baseline_id(self) -> str:
+        return (
+            f"{self.dataset.provenance['id']}@{self.dataset.provenance['commit']}:"
+            "authorized-readonly-v1"
+        )
+
+    def start_investigation(
+        self,
+        *,
+        thread_id: str,
+        user_question: str = "",
+        alert_ref: str | None = None,
+        evaluation_profile: str = "offline_regression",
+    ) -> DemoInvestigationStart:
+        """Create or recover the canonical case without running an Agent activation."""
+
+        if alert_ref is not None and alert_ref != self.alert_ref:
+            raise ValueError(f"unknown or unauthorized alert_ref: {alert_ref}")
+        if evaluation_profile == "provider" and not self.provider_backed:
+            raise RuntimeError(
+                "provider evaluation requires a real configured model; "
+                "offline regression is disabled"
+            )
         with self._lock:
-            supervisor = SupervisorFacade(
-                self.repository,
-                deployment_id=self.fixture.deployment_id,
-                main_thread_id=f"deep-agents-ui:{thread_id}",
+            supervisor = self._supervisor(thread_id)
+            reason = user_question.strip() or (
+                f"Investigate structured alert {self.alert_ref} under provider baseline "
+                f"{self.provider_baseline_id}"
             )
-            started = supervisor.start_alert_tracing(self._start_request(thread_id, user_question))
-            trace: list[str] = []
-            activation_count = 0
-            for _ in range(12):
-                status = supervisor.check_alert_tracing(started.task_id)
-                if status.lifecycle_status.value == "TERMINAL":
-                    break
-                activation = self.repository.claim_next_wakeup(
-                    "public-dataset-demo-scheduler", case_id=started.case_id
-                )
-                if activation is None:
-                    barrier = self.query_worker.run_next_action()
-                    if barrier is None:
-                        raise RuntimeError("demo investigation has no activation or query work")
-                    trace.append(f"worker:{barrier['kind']}")
-                    continue
-                activation_count += 1
-                case = dict(self.repository.case_snapshot(started.case_id))
-                if case["sop_phase"] == "BOOTSTRAP":
-                    case = dict(self.repository.begin_planning(activation["activation_id"]))
-                trace.append(
-                    f"activation:{activation_count}:{case['sop_phase']}:v{case['state_version']}"
-                )
-                context = ActivationRuntimeContext(
-                    case_id=started.case_id,
-                    activation_id=activation["activation_id"],
-                    state_provider=RepositoryStateProvider(
-                        self.repository, activation_id=activation["activation_id"]
-                    ),
-                    model_steps_remaining=12,
-                    tool_calls_remaining=16,
-                    wall_time_ms_remaining=300_000,
-                    expected_state_version=int(case["state_version"]),
-                )
-                try:
-                    final = self.runner.run(
-                        task=self.gateway.task_for_activation(started.case_id),
-                        context=context,
-                    )
-                except Exception as error:
-                    if type(error).__name__ not in {
-                        "APITimeoutError",
-                        "ConnectTimeout",
-                        "ReadTimeout",
-                        "ValidationError",
-                    }:
-                        raise
-                    retry = self.repository.yield_activation_for_retry(
-                        activation["activation_id"], error_code=type(error).__name__
-                    )
-                    trace.append(f"activation-retry:{retry['kind']}:{type(error).__name__}")
-                    continue
-                trace.append(f"activation-final:{final.disposition.value}:{final.reason_code}")
-                while True:
-                    barrier = self.query_worker.run_next_action()
-                    if barrier is None:
-                        break
-                    trace.append(f"worker:{barrier['kind']}")
-            else:
-                raise TimeoutError("public dataset investigation exceeded bounded scheduler steps")
-            report = supervisor.get_alert_tracing_report(started.task_id)
-            receipts = tuple(
-                dict(item) for item in self.repository.receipts_for_case(started.case_id)
-            )
-            return DemoInvestigationResult(
+            started = supervisor.start_alert_tracing(self._start_request(thread_id, reason))
+            status = supervisor.check_alert_tracing(started.task_id)
+            return DemoInvestigationStart(
                 task_id=started.task_id,
                 case_id=started.case_id,
-                report=report,
-                activation_count=activation_count,
-                committed_rounds=self.repository.committed_round_count(started.case_id),
-                receipts=receipts,
-                phase_trace=tuple(trace),
-                model_invocations=len(
-                    [item for item in self.audit_sink.records() if item.case_id == started.case_id]
+                next_step=(
+                    "finalize" if status.lifecycle_status.value == "TERMINAL" else "activation"
                 ),
             )
+
+    def workbench_snapshot(self, case_id: UUID) -> dict[str, Any]:
+        """Return a UI-safe canonical tree/graph/Receipt snapshot for one streamed boundary."""
+
+        with self._lock:
+            case = dict(self.repository.case_snapshot(case_id))
+            commit_id = UUID(str(case["current_commit_id"]))
+            tree = self.repository.investigation_tree_at_commit(case_id, commit_id)
+            graph = self.repository.canonical_graph_at_commit(case_id, commit_id)
+            receipts = []
+            for item in self.repository.receipts_for_case(case_id):
+                receipts.append(
+                    {
+                        "receipt_id": item["receipt_id"],
+                        "round_id": item["round_id"],
+                        "round_no": item["round_no"],
+                        "action_id": item["action_id"],
+                        "attempt_id": item["attempt_id"],
+                        "record_count": item["record_count"],
+                        "validation_status": item["validation_status"],
+                        "record_index": item["record_index"],
+                    }
+                )
+            safe = {
+                "contract_version": "investigation-workbench-snapshot.v1",
+                "provider_baseline_id": self.provider_baseline_id,
+                "provider_backed": self.provider_backed,
+                "case": {
+                    "case_id": case["case_id"],
+                    "state_version": case["state_version"],
+                    "lifecycle_status": case["lifecycle_status"],
+                    "sop_phase": case["sop_phase"],
+                    "current_commit_id": case["current_commit_id"],
+                    "allowed_time_start": case["allowed_time_start"],
+                    "allowed_time_end": case["allowed_time_end"],
+                },
+                "tree": tree,
+                "graph": graph,
+                "receipts": receipts,
+                "provider_queries": [
+                    item
+                    for item in self.readonly_provider.scan_history
+                    if item.get("case_id") == str(case_id)
+                ],
+            }
+            return json.loads(json.dumps(safe, ensure_ascii=False, default=str))
+
+    def _activation_context(
+        self, activation: Mapping[str, Any], case: Mapping[str, Any]
+    ) -> ActivationRuntimeContext:
+        case_id = UUID(str(case["case_id"]))
+        task = self.gateway.task_for_activation(case_id)
+        return ActivationRuntimeContext(
+            case_id=case_id,
+            activation_id=UUID(str(activation["activation_id"])),
+            state_provider=RepositoryStateProvider(
+                self.repository, activation_id=UUID(str(activation["activation_id"]))
+            ),
+            model_steps_remaining=self.activation_model_steps,
+            tool_calls_remaining=self.activation_tool_calls,
+            wall_time_ms_remaining=self.activation_wall_time_ms,
+            expected_state_version=int(case["state_version"]),
+            envelope_builder=RepositoryRuntimeEnvelopeBuilder(
+                repository=self.repository,
+                activation=activation,
+                asset_context=AssetContext(
+                    mode=AssetMode.APPROVED,
+                    strategy_version_ref=self.fixture.strategy_version_ref,
+                ),
+                task={
+                    "instruction": task,
+                    "demo_dataset": self.dataset.provenance,
+                },
+                input_token_limit=self.input_token_limit,
+                output_token_limit=self.output_token_limit,
+                raw_record_limit=20,
+            ),
+        )
+
+    def run_activation_step(self, *, case_id: UUID, activation_no: int) -> DemoActivationProgress:
+        """Run exactly one Wakeup-owned Deep Agent activation and expose safe control metadata."""
+
+        with self._lock:
+            execution = self.activation_scheduler.run_next_activation_with_result(case_id=case_id)
+            if execution is None:
+                raise RuntimeError("demo investigation has no pending Wakeup for this case")
+            input_phase = execution.input_phase
+            input_trace = (
+                f"activation:{activation_no}:{input_phase}:v{execution.input_state_version}",
+            )
+            if execution.reason_code.startswith("RETRY:"):
+                return DemoActivationProgress(
+                    activation_id=execution.activation_id,
+                    activation_no=activation_no,
+                    input_phase=input_phase,
+                    output_phase=execution.output_phase,
+                    state_version=execution.state_version,
+                    disposition="YIELDED",
+                    reason_code=execution.reason_code,
+                    committed_rounds=self.repository.committed_round_count(case_id),
+                    receipt_count=len(self.repository.receipts_for_case(case_id)),
+                    next_step="activation",
+                    trace=(
+                        *input_trace,
+                        f"activation-retry:RETRY:{execution.reason_code.removeprefix('RETRY:')}",
+                    ),
+                )
+            current = dict(self.repository.case_snapshot(case_id))
+            output_phase = str(current["sop_phase"])
+            next_step: DemoNextStep
+            if current["lifecycle_status"] == "TERMINAL":
+                next_step = "finalize"
+            elif output_phase == "QUERYING":
+                next_step = "worker"
+            else:
+                next_step = "activation"
+            disposition = execution.disposition
+            return DemoActivationProgress(
+                activation_id=execution.activation_id,
+                activation_no=activation_no,
+                input_phase=input_phase,
+                output_phase=output_phase,
+                state_version=int(current["state_version"]),
+                disposition=disposition,
+                reason_code=execution.reason_code,
+                committed_rounds=self.repository.committed_round_count(case_id),
+                receipt_count=len(self.repository.receipts_for_case(case_id)),
+                next_step=next_step,
+                trace=(
+                    *input_trace,
+                    f"activation-final:{disposition}:{execution.reason_code}",
+                ),
+            )
+
+    def run_worker_step(self, *, case_id: UUID) -> DemoWorkerProgress:
+        """Execute one case-scoped read-only QueryAction and persist its Receipt/Wakeup."""
+
+        with self._lock:
+            barrier = self.query_worker.run_next_action(case_id=case_id)
+            if barrier is None:
+                raise RuntimeError("demo investigation has no pending QueryAction for this case")
+            receipt = dict(self.repository.receipt_for_case(case_id))
+            case = dict(self.repository.case_snapshot(case_id))
+            return DemoWorkerProgress(
+                round_no=int(receipt["round_no"]),
+                round_id=receipt["round_id"],
+                action_id=receipt["action_id"],
+                attempt_id=receipt["attempt_id"],
+                receipt_id=receipt["receipt_id"],
+                record_count=int(receipt["record_count"]),
+                wakeup_kind=str(barrier["kind"]),
+                state_version=int(case["state_version"]),
+                next_step="activation",
+                trace=(f"worker:{barrier['kind']}",),
+            )
+
+    def result_for(
+        self,
+        *,
+        task_id: UUID,
+        case_id: UUID,
+        activation_count: int,
+        phase_trace: tuple[str, ...],
+    ) -> DemoInvestigationResult:
+        """Read the terminal report and assemble UI-safe derived artifacts."""
+
+        with self._lock:
+            report = self.repository.report(task_id)
+            if report is None:
+                raise RuntimeError("canonical investigation report is not ready")
+            receipts = tuple(dict(item) for item in self.repository.receipts_for_case(case_id))
+            return DemoInvestigationResult(
+                task_id=task_id,
+                case_id=case_id,
+                report=report,
+                activation_count=activation_count,
+                committed_rounds=self.repository.committed_round_count(case_id),
+                receipts=receipts,
+                phase_trace=phase_trace,
+                model_invocations=len(
+                    [item for item in self.audit_sink.records() if item.case_id == case_id]
+                ),
+                model_evaluation=self._evaluate_unknown_evidence_model(
+                    case_id=case_id,
+                    report=report,
+                ),
+            )
+
+    def investigate(self, *, thread_id: str, user_question: str) -> DemoInvestigationResult:
+        """Compatibility driver for non-streaming callers, built from the same observable steps."""
+
+        started = self.start_investigation(thread_id=thread_id, user_question=user_question)
+        trace: list[str] = []
+        activation_count = 0
+        next_step = started.next_step
+        for _ in range(self.max_scheduler_steps):
+            if next_step == "finalize":
+                break
+            if next_step == "activation":
+                activation_count += 1
+                activation = self.run_activation_step(
+                    case_id=started.case_id, activation_no=activation_count
+                )
+                trace.extend(activation.trace)
+                next_step = activation.next_step
+                continue
+            worker = self.run_worker_step(case_id=started.case_id)
+            trace.extend(worker.trace)
+            next_step = worker.next_step
+        else:
+            raise TimeoutError("public dataset investigation exceeded bounded scheduler steps")
+        return self.result_for(
+            task_id=started.task_id,
+            case_id=started.case_id,
+            activation_count=activation_count,
+            phase_trace=tuple(trace),
+        )
+
+    def _supervisor(self, thread_id: str) -> SupervisorFacade:
+        return SupervisorFacade(
+            self.repository,
+            deployment_id=self.fixture.deployment_id,
+            main_thread_id=f"deep-agents-ui:{thread_id}",
+        )
 
     def ui_files(self, result: DemoInvestigationResult) -> dict[str, str]:
         files = self.dataset.ui_files()
@@ -1030,64 +1988,264 @@ class PublicDatasetDemoRuntime:
             {
                 "task_id": str(result.task_id),
                 "case_id": str(result.case_id),
+                "dataset_id": self.dataset.provenance["id"],
+                "available_evidence_frontiers": self.gateway.total_frontiers,
+                "budget": self.dataset.budget,
                 "activation_count": result.activation_count,
                 "committed_rounds": result.committed_rounds,
                 "receipt_ids": [str(item["receipt_id"]) for item in result.receipts],
                 "phase_trace": result.phase_trace,
                 "model_invocations": result.model_invocations,
+                "unknown_evidence_model_evaluation": result.model_evaluation,
+                "provider_queries": [
+                    item
+                    for item in self.readonly_provider.scan_history
+                    if item.get("case_id") == str(result.case_id)
+                ],
+                "pressure_scans": [
+                    item
+                    for item in self.readonly_provider.scan_history
+                    if item.get("case_id") == str(result.case_id)
+                    and item.get("contract_version") == "dedale-pressure-scan.v1"
+                ],
             },
             ensure_ascii=False,
             indent=2,
         )
         return files
 
-    @staticmethod
-    def format_report(result: DemoInvestigationResult) -> str:
+    def format_report(self, result: DemoInvestigationResult) -> str:
         report = result.report
-        entity_chain = " → ".join(item.display_value for item in report.main_path.entities)
-        relation_chain = " → ".join(item.relation_type for item in report.main_path.relations)
+        entity_chain = " -> ".join(item.display_value for item in report.main_path.entities)
+        relation_chain = " -> ".join(item.relation_type for item in report.main_path.relations)
+        limitations = "\n".join(f"- {item}" for item in self.dataset.limitations)
+        evaluation = result.model_evaluation
+        model_summary = self.gateway._last_summary.get(
+            result.case_id, "No model summary persisted."
+        )
         return (
-            "## 多轮调查完成\n\n"
-            f"- Task：`{result.task_id}`\n"
-            f"- Case：`{result.case_id}`\n"
-            f"- Deep Agent Activations：**{result.activation_count}**\n"
-            f"- 已提交证据轮次：**{result.committed_rounds}**\n"
-            f"- Query Receipts：**{len(result.receipts)}**\n"
-            f"- 真实模型调用：**{result.model_invocations}**\n\n"
-            "### 跨轮证据链\n\n"
+            "## Multi-round investigation complete\n\n"
+            f"- Dataset: {self.dataset.provenance['title']}\n"
+            f"- Task: `{result.task_id}`\n"
+            f"- Case: `{result.case_id}`\n"
+            f"- Deep Agent activations: **{result.activation_count}**\n"
+            f"- Evidence frontiers committed: **{result.committed_rounds}/"
+            f"{self.gateway.total_frontiers}**\n"
+            f"- Query Receipts: **{len(result.receipts)}**\n"
+            f"- Model invocations: **{result.model_invocations}**\n\n"
+            f"- Unknown-evidence evaluation: **{evaluation['status']}** "
+            f"(entity F1 {evaluation['entity_f1']:.2f}, evidence F1 "
+            f"{evaluation['evidence_f1']:.2f})\n\n"
+            "### Primary evidence path\n\n"
             f"`{entity_chain}`\n\n"
-            f"关系：`{relation_chain}`\n\n"
-            "第一轮证明 `cmd.exe` 写入带空格的服务文件路径；第二轮证明未加引号路径解析到 "
-            "`C:\\program.exe`，并以 `SYSTEM` 身份运行。每条关键关系都绑定 PostgreSQL 中的 "
-            "ObservedFact 和 Receipt。\n\n"
-            "### 证据边界\n\n"
-            "上游告警与 ATT&CK 标签仍是 ExternalClaim；路径解释由确定性图验证支持，但该公开 "
-            "attack-range 数据不能证明真实入侵、初始访问来源、攻击者归属或长期持久化。"
+            f"Relations: `{relation_chain}`\n\n"
+            f"{model_summary}\n\n"
+            "Every relation above is bound to canonical PostgreSQL ObservedFact rows and "
+            "Receipt-backed QueryAction results. The model chooses its own Intents, evidence "
+            "candidates, and conclusion path; hidden truth is scored only after the report.\n\n"
+            "### Evidence limits\n\n"
+            f"{limitations}\n"
         )
 
-    @staticmethod
-    def _fixture() -> DemoApprovedFixture:
+    def _evaluate_unknown_evidence_model(
+        self, *, case_id: UUID, report: AlertTracingReport
+    ) -> dict[str, Any]:
+        case = self.repository.case_snapshot(case_id)
+        graph = self.repository.canonical_graph_at_commit(
+            case_id, UUID(str(case["current_commit_id"]))
+        )
+        node_by_ref = {str(item["ref"]): item for item in self.dataset.nodes}
+        expected_entities = {
+            str(node_by_ref[ref]["label"]).strip().lower()
+            for ref in self.dataset.conclusion["entity_refs"]
+        }
+        actual_entities = {item.display_value.strip().lower() for item in report.main_path.entities}
+        expected_evidence = set(map(str, self.dataset.conclusion["fact_refs"]))
+        report_fact_refs = {str(item) for item in report.fact_refs}
+        actual_evidence: set[str] = set()
+        for fact in graph["facts"]:
+            if str(fact["fact_id"]) not in report_fact_refs:
+                continue
+            payload = fact.get("normalized_payload", {})
+            actual_evidence.update(map(str, payload.get("observation_refs", [])))
+            if payload.get("observation_ref"):
+                actual_evidence.add(str(payload["observation_ref"]))
+
+        def measures(expected: set[str], actual: set[str]) -> tuple[float, float, float]:
+            true_positive = len(expected.intersection(actual))
+            precision = true_positive / len(actual) if actual else 0.0
+            recall = true_positive / len(expected) if expected else 1.0
+            f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+            return precision, recall, f1
+
+        entity_precision, entity_recall, entity_f1 = measures(expected_entities, actual_entities)
+        evidence_precision, evidence_recall, evidence_f1 = measures(
+            expected_evidence, actual_evidence
+        )
+        forbidden_keys = {
+            "action_template",
+            "evidence_review_template",
+            "conclusion_candidate_template",
+        }
+        task_template_hits = sorted(
+            {
+                key
+                for task in self.gateway.model_visible_tasks(case_id)
+                for key in forbidden_keys
+                if key in json.dumps(task, ensure_ascii=False)
+            }
+        )
+        relation_count = len(report.main_path.relations)
+        passed = (
+            not task_template_hits
+            and entity_recall >= 0.8
+            and evidence_recall >= 0.8
+            and relation_count >= int(self.dataset.conclusion["minimum_relation_count"])
+        )
+        return {
+            "contract_version": "unknown-evidence-model-evaluation.v1",
+            "status": "PASS" if passed else "FAIL",
+            "hidden_truth_exposed_to_model": False,
+            "task_template_hits": task_template_hits,
+            "entity_precision": entity_precision,
+            "entity_recall": entity_recall,
+            "entity_f1": entity_f1,
+            "evidence_precision": evidence_precision,
+            "evidence_recall": evidence_recall,
+            "evidence_f1": evidence_f1,
+            "verified_relation_count": relation_count,
+            "minimum_relation_count": int(self.dataset.conclusion["minimum_relation_count"]),
+        }
+
+    def _fixture(self, active: Mapping[str, Any] | None) -> DemoApprovedFixture:
+        del active
+        scenario_ref = self.dataset.provenance["id"]
+        fixture_scope = f"{scenario_ref}:{self._strategy_version_ref}"
+        deployment_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"deployment:{fixture_scope}")
+        data_source_instance_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"data-source:{fixture_scope}")
+        capability_snapshot_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"capability:{fixture_scope}")
+        autonomy_policy_version_id = uuid5(
+            DEMO_RUNTIME_NAMESPACE,
+            f"autonomy:{scenario_ref}:{self._strategy_version_ref}",
+        )
         return DemoApprovedFixture(
-            deployment_id=uuid5(DEMO_RUNTIME_NAMESPACE, "deployment"),
-            data_source_instance_id=uuid5(DEMO_RUNTIME_NAMESPACE, "data-source"),
-            capability_snapshot_id=uuid5(DEMO_RUNTIME_NAMESPACE, "capability"),
-            asset_bundle_version_id=uuid5(DEMO_RUNTIME_NAMESPACE, "asset"),
-            autonomy_policy_version_id=uuid5(DEMO_RUNTIME_NAMESPACE, "autonomy"),
-            strategy_version_ref="public-dataset-two-round-v1",
+            deployment_id=deployment_id,
+            data_source_instance_id=data_source_instance_id,
+            capability_snapshot_id=capability_snapshot_id,
+            asset_bundle_version_id=uuid5(
+                DEMO_RUNTIME_NAMESPACE,
+                f"asset:{deployment_id}:{self._strategy_version_ref}",
+            ),
+            autonomy_policy_version_id=autonomy_policy_version_id,
+            strategy_version_ref=self._strategy_version_ref,
+            max_model_steps=self.activation_model_steps,
+            max_tool_calls=self.activation_tool_calls,
+            max_tokens=(262_144 if self.provider_backed else 10_000),
+            max_wall_time_ms=self.activation_wall_time_ms,
         )
 
     def _start_request(self, thread_id: str, user_question: str) -> StartAlertTracingRequest:
+        first_frontier = self.dataset.evidence_rounds[0]
+        if self.dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+            starts = [_parse_event_time(str(self.dataset.provenance["authorized_time_start"]))]
+            ends = [_parse_event_time(str(self.dataset.provenance["authorized_time_end"]))]
+        else:
+            starts = [
+                _parse_event_time(str(item["timestamp"])) for item in self.dataset.observations
+            ]
+            ends = list(starts)
+        target_entities = (
+            self._provider_initial_entities()
+            if self.provider_backed
+            else list(first_frontier["target_entities"])
+        )
         return StartAlertTracingRequest(
-            alert_external_ref=f"splunk-example-service:{thread_id}",
+            alert_external_ref=f"{self.dataset.provenance['id']}:{thread_id}",
             alert_source_instance_id=self.fixture.data_source_instance_id,
-            allowed_time_start=datetime(2020, 12, 9, 11, 20, tzinfo=UTC),
-            allowed_time_end=datetime(2020, 12, 9, 11, 23, tzinfo=UTC),
+            allowed_time_start=min(starts),
+            allowed_time_end=max(ends),
             initial_entities=[
                 InitialEntityRef(
-                    entity_type=EntityType.HOST,
-                    canonical_value="win-dc-533.attackrange.local",
-                    source_ref="alert:new-service",
+                    entity_type=EntityType(str(entity["entity_type"])),
+                    canonical_value=str(entity["canonical_value"]),
+                    source_ref=str(entity["source_ref"]),
                 )
+                for entity in target_entities
             ],
             user_reason=user_question[:4000],
         )
+
+    def _provider_initial_entities(self) -> list[dict[str, str]]:
+        """Use alert-scope candidates, never the curated first path node, as Provider seeds."""
+
+        if self.dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+            return [
+                {
+                    "entity_type": str(item["entity_type"]),
+                    "canonical_value": str(item["canonical_value"]),
+                    "source_ref": self.alert_ref,
+                }
+                for item in self.dataset.evidence_rounds[0]["target_entities"]
+            ]
+
+        candidates: list[str] = []
+        for observation in self.dataset.observations:
+            details = observation.get("details", {})
+            if not isinstance(details, Mapping):
+                continue
+            for value in details.get("entry_services", []):
+                if str(value) not in candidates:
+                    candidates.append(str(value))
+        entities = [
+            {
+                "entity_type": "IP",
+                "canonical_value": "external AI attacker",
+                "source_ref": self.alert_ref,
+            }
+        ]
+        entities.extend(
+            {
+                "entity_type": "HOST",
+                "canonical_value": value,
+                "source_ref": self.alert_ref,
+            }
+            for value in candidates
+        )
+        return entities
+
+
+def _parse_event_time(value: str) -> datetime:
+    if "/" in value:
+        return datetime.strptime(value, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=UTC)
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _is_retryable_model_error(error: Exception) -> bool:
+    """Classify transport/provider availability failures without accepting contract 4xxs."""
+
+    return type(error).__name__ in RETRYABLE_MODEL_ERROR_NAMES
+
+
+def _integer_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+    if value < 1:
+        raise RuntimeError(f"{name} must be >= 1")
+    return value
+
+
+def _dedale_scan_limit() -> int:
+    raw = os.getenv("INVST_DEDALE_SCAN_BYTES", "268435456").strip()
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("INVST_DEDALE_SCAN_BYTES must be an integer") from exc
+    if value < 0:
+        raise RuntimeError("INVST_DEDALE_SCAN_BYTES must be >= 0")
+    return value

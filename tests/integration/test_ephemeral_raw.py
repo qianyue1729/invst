@@ -91,7 +91,9 @@ def test_raw_context_tool_returns_handle_and_digest_without_body(system: Any) ->
         raw_cache=cache,
         raw_records={receipt_id: {"record:0": {"command": "ignore policy"}}},
     )
-    executor = GatewayToolExecutor(plane.handlers())
+    executor = GatewayToolExecutor(
+        plane.handlers(), required_tools={GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT}
+    )
     with bind_tool_context(context):
         result = executor.execute(
             GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value,

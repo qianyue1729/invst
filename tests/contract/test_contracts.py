@@ -24,6 +24,7 @@ from invst.contracts.persistence import (
     AgentActivation,
     AgentDispatch,
     CaseState,
+    InvestigationTreeDocument,
     QueryActionStateSnapshot,
     QueryAttemptStateSnapshot,
     RoundStateSnapshot,
@@ -221,6 +222,37 @@ SAMPLES: dict[type[BaseModel], dict[str, Any]] = {
         "external_action_status": "NOT_REQUIRED",
         "current_commit_id": U1,
         "current_commit_seq": 7,
+    },
+    InvestigationTreeDocument: {
+        "objective": "Trace the alert entry path",
+        "initial_entity_refs": ["alert:host-a"],
+        "external_claim_refs": ["alert:1"],
+        "root_branch_ref": U1,
+        "branches": [
+            {
+                "branch_ref": U1,
+                "label": "Primary alert branch",
+                "status": "ACTIVE",
+                "parent_branch_ref": None,
+                "gap_refs": [U2],
+                "hypothesis_refs": [],
+                "evidence_refs": [],
+                "reason": "Initial branch created from the alert.",
+            }
+        ],
+        "gaps": [
+            {
+                "gap_ref": U2,
+                "description": "Identify the next directly observed relation.",
+                "status": "OPEN",
+                "source_refs": ["alert:1"],
+            }
+        ],
+        "hypotheses": [],
+        "active_frontier_refs": [U2],
+        "pruned_branch_refs": [],
+        "completed_rounds": [],
+        "conclusion_ready": False,
     },
     CanonicalGraphSnapshot: {
         "case_id": U1,

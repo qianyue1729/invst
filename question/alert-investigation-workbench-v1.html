@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SecManus · 告警调查工作台</title>
+  <style>
+    :root{color-scheme:dark;--bg:#08090b;--surface:#101216;--surface2:#15181d;--surface3:#1b1f25;--line:#292e37;--line2:#363d49;--text:#f2f3f5;--muted:#969daa;--dim:#6d7480;--purple:#9b7bff;--purple2:#6f52d9;--green:#45cb85;--amber:#e4aa47;--red:#ef6b73;--blue:#5ba8ff;--cyan:#51c8ce;--shadow:0 20px 60px rgba(0,0,0,.34);--radius:12px;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+    *{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--text);font:14px/1.55 Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}button,select,textarea{font:inherit}button{color:inherit}button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--purple);outline-offset:2px}.app{height:100%;display:grid;grid-template-rows:54px minmax(0,1fr)}.topbar{display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid var(--line);background:#0b0d10}.brand{display:flex;align-items:center;gap:10px;font-weight:750}.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:linear-gradient(145deg,#9c7eff,#6547cd);box-shadow:0 5px 20px rgba(142,111,241,.22)}.crumb{color:var(--muted);font-size:12px}.layout{min-height:0;display:grid;grid-template-columns:286px minmax(0,1fr)}.queue{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#0c0e11}.queue-head{padding:18px 16px 12px}.eyebrow{font:700 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--purple)}h1,h2,h3,p{margin:0}.queue h2{font-size:18px;margin-top:7px}.queue-filter{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 12px 12px;border-bottom:1px solid var(--line)}.queue-filter button{border:0;border-radius:7px;background:transparent;padding:7px 2px;color:var(--muted);font-size:11px;cursor:pointer}.queue-filter button.active{background:var(--surface3);color:var(--text)}.queue-list{overflow:auto;padding:10px}.alert-item{width:100%;text-align:left;border:1px solid transparent;border-radius:10px;background:transparent;padding:13px 12px;margin-bottom:6px;cursor:pointer}.alert-item:hover{background:var(--surface)}.alert-item.active{border-color:#59478d;background:linear-gradient(120deg,rgba(116,82,210,.18),rgba(116,82,210,.05))}.alert-top,.inline{display:flex;align-items:center;gap:8px}.alert-top{justify-content:space-between}.severity{width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 0 4px rgba(239,107,115,.1)}.severity.warn{background:var(--amber)}.alert-title{font-weight:650;margin:7px 0 4px}.alert-meta{color:var(--muted);font-size:11px}.mini-state{padding:2px 7px;border-radius:99px;background:#242833;color:#bfc5d0;font:700 10px/1.7 var(--mono)}.queue-foot{margin-top:auto;padding:12px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:11px}.workspace{min-width:0;overflow:auto}.case-head{position:sticky;top:0;z-index:20;background:rgba(8,9,11,.96);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:16px 24px 0}.case-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}.case-title h1{font-size:23px;letter-spacing:-.02em}.case-meta{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:6px;color:var(--muted);font-size:12px}.mode{color:var(--amber)}.preview{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}.preview select{border:1px solid var(--line2);border-radius:8px;background:var(--surface2);color:var(--text);padding:7px 28px 7px 10px}.status-strip{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:1px;margin-top:16px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--line)}.status-cell{background:var(--surface);padding:10px 12px}.status-cell small{display:block;color:var(--dim);margin-bottom:3px}.status-cell strong{font-size:12px}.status-cell strong.ok{color:var(--green)}.status-cell strong.warn{color:var(--amber)}.status-cell strong.bad{color:var(--red)}.tabs{display:flex;gap:24px;margin-top:14px}.tab{position:relative;border:0;background:transparent;color:var(--muted);padding:10px 2px 12px;cursor:pointer}.tab[aria-selected="true"]{color:var(--text)}.tab[aria-selected="true"]:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--purple)}.content{max-width:1420px;margin:0 auto;padding:22px 24px 60px}.view[hidden]{display:none}.state-banner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px;align-items:center;border:1px solid var(--line2);border-left:3px solid var(--green);border-radius:10px;background:linear-gradient(120deg,rgba(69,203,133,.09),rgba(16,18,22,.7) 50%);padding:18px 20px;margin-bottom:18px}.state-banner.running{border-left-color:var(--blue);background:linear-gradient(120deg,rgba(91,168,255,.09),rgba(16,18,22,.7) 50%)}.state-banner.inconclusive{border-left-color:var(--amber);background:linear-gradient(120deg,rgba(228,170,71,.09),rgba(16,18,22,.7) 50%)}.state-banner.blocked{border-left-color:var(--red);background:linear-gradient(120deg,rgba(239,107,115,.09),rgba(16,18,22,.7) 50%)}.state-banner h2{font-size:20px;margin:5px 0}.state-banner p{max-width:800px;color:#bec3cc}.button{border:1px solid var(--line2);border-radius:8px;background:var(--surface2);padding:9px 13px;cursor:pointer;white-space:nowrap}.button:hover{border-color:#6e5aa8}.button.primary{background:var(--purple2);border-color:var(--purple);color:white}.button.danger{border-color:#794047;color:#ffc1c5}.button.ghost{background:transparent}.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(290px,.8fr);gap:16px}.panel{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:18px}.panel+.panel{margin-top:16px}.panel-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}.panel h2{font-size:16px}.panel h3{font-size:14px}.label{color:var(--purple);font:700 10px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}.claim{padding:14px 16px;border-left:2px solid var(--amber);background:#171711;color:#ded7c6;margin-bottom:15px}.summary-line{font-size:18px;font-weight:700;line-height:1.45}.support-list{display:grid;gap:8px}.support{display:grid;grid-template-columns:72px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.support:first-child{border-top:0}.support-id{color:var(--purple);font:700 11px var(--mono)}.support small,.muted{color:var(--muted)}.tag{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line2);border-radius:99px;color:#c8cdd5;font-size:11px}.tag.green{border-color:#336d50;color:#73dda5;background:rgba(69,203,133,.08)}.tag.amber{border-color:#735b2d;color:#edbb66;background:rgba(228,170,71,.08)}.tag.red{border-color:#704047;color:#f29097;background:rgba(239,107,115,.08)}.boundary{display:flex;gap:11px;padding:12px 0;border-top:1px solid var(--line)}.boundary:first-of-type{border-top:0}.icon{display:grid;place-items:center;flex:0 0 26px;height:26px;border-radius:7px;background:#272119;color:var(--amber);font-weight:800}.metric-row{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:9px;overflow:hidden}.metric{padding:12px;background:var(--surface2);border-left:1px solid var(--line)}.metric:first-child{border-left:0}.metric strong{display:block;font-size:19px}.metric small{color:var(--muted)}.decision-area{display:grid;gap:9px}.decision-option{display:flex;align-items:flex-start;gap:10px;padding:11px;border:1px solid var(--line);border-radius:8px}.decision-option strong{display:block}.decision-option small{color:var(--muted)}.path-summary{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:14px}.legend{display:flex;gap:10px;color:var(--muted);font-size:11px}.legend span:before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--green)}.legend span:nth-child(2):before{background:var(--amber)}.path-canvas{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:radial-gradient(circle at 20% 10%,rgba(130,93,231,.09),transparent 36%),#0d0f12;padding:24px 18px}.path{min-width:1000px;display:flex;align-items:center}.node{flex:0 0 122px;min-height:70px;display:grid;place-content:center;text-align:center;border:1px solid var(--line2);border-radius:10px;background:var(--surface2);padding:8px;font-weight:650}.node small{display:block;color:var(--muted);font-weight:400;margin-top:3px}.edge{flex:1;min-width:76px;display:grid;grid-template-rows:auto 1px auto;gap:5px;align-items:center;border:0;background:transparent;cursor:pointer;color:var(--green);padding:0 4px}.edge:before{content:"";height:1px;background:currentColor;grid-row:2}.edge span{grid-row:1;font-size:10px;white-space:nowrap}.edge small{grid-row:3;color:var(--dim);font:9px var(--mono)}.edge.active{color:var(--purple)}.path-sections{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.branch{border:1px solid var(--line);border-radius:9px;padding:13px;background:var(--surface2)}.branch p{color:var(--muted);margin-top:5px}.relation-list{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.relation-button{text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface2);padding:10px;cursor:pointer}.relation-button:hover,.relation-button.active{border-color:#6c55ad}.relation-button code{display:block;color:var(--muted);font-size:10px;margin-top:3px}.drawer{margin-top:16px;border:1px solid #59478d;border-radius:11px;background:#111219;box-shadow:var(--shadow);padding:17px}.drawer[hidden]{display:none}.drawer-head{display:flex;justify-content:space-between;gap:16px}.drawer-close{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:18px}.definition{display:grid;grid-template-columns:140px 1fr;margin-top:14px;border-top:1px solid var(--line)}.definition dt,.definition dd{margin:0;padding:9px 0;border-bottom:1px solid var(--line)}.definition dt{color:var(--muted)}.fact-list{display:grid;gap:8px;margin-top:13px}.fact-button{text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface2);padding:10px;cursor:pointer}.fact-button.active{border-color:var(--green)}.receipt{margin-top:10px;padding:12px;border-left:2px solid var(--green);background:#101914}.receipt code{font:11px var(--mono);color:#8be3b3}.rounds{position:relative}.round{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;padding:15px 0;border-top:1px solid var(--line)}.round:first-child{border-top:0}.round-id{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;border:1px solid #5a478c;color:var(--purple);font:700 11px var(--mono)}.round h3{margin-bottom:3px}.round p{color:var(--muted)}.round-side{text-align:right;color:var(--muted);font-size:11px}.tech details{border-top:1px solid var(--line);padding:12px 0}.tech details:first-of-type{border-top:0}.tech summary{cursor:pointer;color:#d6d9df}.tech-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.tech-item{background:var(--surface2);padding:10px;border-radius:7px}.tech-item small{display:block;color:var(--muted)}.benchmark-note{margin-top:12px;padding:12px;border:1px solid #665225;border-radius:8px;background:rgba(228,170,71,.06);color:#d5c29c}.audit{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.audit-entry{padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:120px 1fr auto;gap:12px}.audit-entry:first-child{border-top:0}.dialog-backdrop{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:rgba(0,0,0,.72);padding:20px}.dialog-backdrop[hidden]{display:none}.dialog{width:min(680px,100%);max-height:90vh;overflow:auto;border:1px solid var(--line2);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);padding:22px}.dialog h2{font-size:20px}.dialog-section{margin-top:18px;padding-top:15px;border-top:1px solid var(--line)}.choice-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:9px}.choice{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface2)}textarea{width:100%;min-height:80px;margin-top:9px;border:1px solid var(--line2);border-radius:8px;background:#0c0e11;color:var(--text);padding:10px;resize:vertical}.dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.toast{position:fixed;right:22px;bottom:22px;z-index:120;border:1px solid #35704f;border-radius:9px;background:#102018;color:#8fe5b6;padding:11px 14px;box-shadow:var(--shadow)}.toast[hidden]{display:none}.empty-state{padding:28px;text-align:center;color:var(--muted)}code{font-family:var(--mono)}
+    @media(max-width:1050px){body{overflow:auto}.app{height:auto;min-height:100%}.topbar,.app,.layout,.queue,.workspace,.case-head,.content{width:100%;min-width:0;max-width:100%}.layout{grid-template-columns:minmax(0,1fr)}.queue{border-right:0;border-bottom:1px solid var(--line)}.queue-head,.queue-filter,.queue-foot{display:none}.queue-list{display:flex;width:100%;min-width:0;max-width:100vw;overflow-x:auto;padding:8px;scrollbar-width:none}.queue-list::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}.alert-item{flex:0 0 250px;margin:0 6px 0 0}.workspace{overflow:visible}.case-head{top:0}.case-top,.case-title,.preview{min-width:0;max-width:100%}.grid{grid-template-columns:minmax(0,1fr)}.relation-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:680px){.topbar{padding:0 12px}.crumb{display:none}.case-head{padding:14px 14px 0}.case-top{display:block}.preview{display:grid;grid-template-columns:auto minmax(0,1fr);margin-top:12px}.preview select{width:100%;min-width:0}.status-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{gap:18px;overflow-x:auto}.content{padding:16px 14px 40px}.state-banner{grid-template-columns:minmax(0,1fr)}.state-banner .button{width:100%;white-space:normal}.metric-row{grid-template-columns:1fr}.metric{border-left:0;border-top:1px solid var(--line)}.metric:first-child{border-top:0}.support{grid-template-columns:60px minmax(0,1fr)}.support .tag{grid-column:2}.path-sections,.relation-list{grid-template-columns:1fr}.definition{grid-template-columns:1fr}.definition dt{padding-bottom:0;border-bottom:0}.round{grid-template-columns:44px minmax(0,1fr)}.round-side{grid-column:2;text-align:left}.tech-grid{grid-template-columns:1fr}.choice-grid{grid-template-columns:1fr}.audit-entry{grid-template-columns:1fr}.dialog{padding:17px}}
+    .model-contract{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px;padding:11px 13px;border:1px solid #4d426f;border-radius:9px;background:rgba(116,82,210,.08);color:#c8c1dc}.model-contract strong{color:#eee9ff}.model-contract .separator{color:var(--dim)}
+    .tree-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.52fr);gap:16px;align-items:start}.tree-shell{min-width:0;border:1px solid var(--line);border-radius:10px;background:radial-gradient(circle at 12% 8%,rgba(130,93,231,.1),transparent 34%),#0d0f12;padding:18px}.tree-root{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #66539b;border-radius:9px;background:#181522;padding:12px 14px;margin-bottom:14px}.tree-root strong{display:block}.tree-root small{color:var(--muted)}.tree-list,.tree-list ul{list-style:none;margin:0;padding-left:0}.tree-list ul{position:relative;margin-left:18px;padding-left:28px}.tree-list ul:before{content:"";position:absolute;left:8px;top:0;bottom:22px;width:1px;background:#3b414d}.tree-list li{position:relative;margin-top:9px}.tree-list ul>li:before{content:"";position:absolute;left:-20px;top:24px;width:20px;height:1px;background:#3b414d}.tree-node{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;text-align:left;border:1px solid var(--line);border-radius:9px;background:var(--surface2);padding:10px 12px;cursor:pointer}.tree-node:hover,.tree-node.active{border-color:#6c55ad;background:#191722}.tree-node strong{font-size:13px}.tree-node small{grid-column:1;color:var(--muted)}.tree-node .tag{grid-column:2;grid-row:1 / span 2;align-self:center}.tree-inspector{position:sticky;top:245px;border:1px solid #4e436f;border-radius:10px;background:#111219;padding:16px}.tree-inspector h2{margin-bottom:4px}.tree-inspector .definition{grid-template-columns:100px 1fr}.tree-ref-list{display:grid;gap:7px;margin-top:12px}.tree-ref{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);padding:9px 10px}.tree-ref .button{padding:5px 8px;font-size:11px}.tree-empty{margin-top:12px;padding:11px;border-left:2px solid var(--amber);background:#171711;color:#cfc4ac}.graph-scope{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.scope-card{border:1px solid var(--line);border-radius:9px;padding:13px;background:var(--surface2)}.scope-card p{color:var(--muted);margin-top:5px}.scope-card.boundary-card{border-color:#4d426f;background:rgba(116,82,210,.06)}
+    @media(max-width:1050px){.tree-layout{grid-template-columns:minmax(0,1fr)}.tree-inspector{position:static}.graph-scope{grid-template-columns:1fr 1fr}}
+    @media(max-width:680px){.model-contract{align-items:flex-start}.model-contract .separator{display:none}.tree-shell{padding:13px}.tree-list ul{margin-left:8px;padding-left:19px}.tree-list ul:before{left:5px}.tree-list ul>li:before{left:-14px;width:14px}.tree-node{grid-template-columns:minmax(0,1fr)}.tree-node .tag{grid-column:1;grid-row:auto;justify-self:start}.tree-inspector .definition{grid-template-columns:1fr}.graph-scope{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span>SecManus</span><span class="tag">Alert Tracing · V1</span></div><div class="crumb">告警中心 / Range-6 / 调查工作台</div></header>
+    <div class="layout">
+      <aside class="queue" aria-label="告警队列">
+        <div class="queue-head"><div class="eyebrow">Alert queue</div><h2>待研判告警 <span class="muted">1</span></h2></div>
+        <div class="queue-filter" role="group" aria-label="队列筛选"><button class="active" data-filter="ALL" aria-pressed="true" type="button">全部</button><button data-filter="RUNNING" aria-pressed="false" type="button">处理中</button><button data-filter="REVIEW" aria-pressed="false" type="button">待审核</button><button data-filter="ESCALATED" aria-pressed="false" type="button">已流转</button></div>
+        <nav class="queue-list" id="queueList" aria-label="告警列表"></nav>
+        <div class="queue-foot">本原型只载入用户提供的单次真实运行；其他结果通过右侧“状态预览”演示，不伪造额外案件。</div>
+      </aside>
+      <main class="workspace">
+        <header class="case-head">
+          <div class="case-top">
+            <div class="case-title"><div class="eyebrow">ALERT · RANGE-6</div><h1 id="caseTitle">跨应用入口链异常活动</h1><div class="case-meta"><span id="caseSource">来源：AgentCyberRange / PostExploitBench</span><span id="caseEntity">关键实体：1_halo</span><span class="mode">只读投影 · offline protocol model</span><span>更新：2026-08-12 13:58 CST</span></div></div>
+            <label class="preview">状态场景预览<select id="statePreview" aria-label="在同一案件上预览不同调查状态"><option value="SUCCEEDED">SUCCEEDED · 已验链</option><option value="RUNNING">RUNNING · 调查中</option><option value="INCONCLUSIVE">INCONCLUSIVE · 证据不足</option><option value="BLOCKED">BLOCKED · 调查阻塞</option></select></label>
+          </div>
+          <div class="status-strip" aria-label="四层状态">
+            <div class="status-cell"><small>01 告警触发</small><strong id="triggerState">ExternalClaim 已接收</strong></div>
+            <div class="status-cell"><small>02 调查生命周期</small><strong id="lifecycleState">TERMINAL · 已完成</strong></div>
+            <div class="status-cell"><small>03 调查结论</small><strong id="conclusionState">SUCCEEDED · 入口链已验链</strong></div>
+            <div class="status-cell"><small>04 外部流转</small><strong id="dispositionState">PENDING · 待人工决定</strong></div>
+          </div>
+          <nav class="tabs" role="tablist" aria-label="告警工作台视图">
+            <button class="tab" id="tab-overview" role="tab" aria-selected="true" aria-controls="view-overview" type="button">研判总览</button>
+            <button class="tab" id="tab-tree" role="tab" aria-selected="false" aria-controls="view-tree" type="button">调查树</button>
+            <button class="tab" id="tab-evidence" role="tab" aria-selected="false" aria-controls="view-evidence" type="button">证据图</button>
+            <button class="tab" id="tab-records" role="tab" aria-selected="false" aria-controls="view-records" type="button">调查记录</button>
+          </nav>
+        </header>
+        <div class="content">
+          <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
+            <div class="state-banner" id="stateBanner"><div><div class="eyebrow" id="stateEyebrow">VERIFIED RESULT</div><h2 id="stateTitle">已验链，但尚未完成外部处置</h2><p id="stateText">已验证一条从公网入口 1_halo 经 Confluence、GitLab 到 KODExplorer 用户标记的 Receipt-backed 证据路径。</p></div><button class="button primary" id="primaryAction" type="button">提交升级审核</button></div>
+            <div class="grid">
+              <div>
+                <section class="panel"><div class="panel-title"><div><div class="label">为什么触发</div><h2>第三方告警原始声明</h2></div><span class="tag amber">ExternalClaim · 不能单独证明成功</span></div><div class="claim">检测平台认为 Range-6 中出现从外部攻击者指向公开服务的异常访问，并要求还原可能的入口路径。</div><div class="label">当前能确认到哪一层</div><p class="summary-line" id="judgement">只读证据图中，一条跨 Halo、Confluence、GitLab 与 KODExplorer 的路径通过资格校验。</p></section>
+                <section class="panel"><div class="panel-title"><div><div class="label">核心依据</div><h2 id="supportTitle">支持主路径的关键事实</h2></div><button class="button ghost" id="jumpEvidence" type="button">查看证据图 →</button></div><div class="support-list" id="supportList"></div></section>
+                <section class="panel"><div class="panel-title"><div><div class="label">未决与噪声</div><h2>不能被摘要隐藏的剩余问题</h2></div><button class="button ghost" id="jumpTree" type="button">查看调查树 →</button></div><div class="support-list"><div class="support"><span class="support-id">G-01</span><div><strong>额外证据仍需去噪</strong><br><small>部分事实未进入主链或补充分支，需按关系贡献度复核，不能以证据总数代替质量判断。</small></div><span class="tag amber">去噪</span></div><div class="support"><span class="support-id">G-02</span><div><strong>真实环境影响不可确认</strong><br><small>当前数据是固定开源数据集的只读投影，未执行攻击工具、CAGE 或 marker 写入。</small></div><span class="tag">边界</span></div></div></section>
+              </div>
+              <aside>
+                <section class="panel"><div class="label">判断边界</div><h2>先看清能说什么</h2><div class="boundary"><span class="icon">!</span><div><strong>不是生产环境结论</strong><p class="muted">成功只证明数据集中的证据关系成立，不证明真实入侵。</p></div></div><div class="boundary"><span class="icon">R</span><div><strong>只读调查</strong><p class="muted">没有执行利用、隔离、封禁、删除或 marker 写入。</p></div></div><div class="boundary"><span class="icon">M</span><div><strong>离线协议模型</strong><p class="muted">该批次不代表在线大模型质量已通过验证。</p></div></div></section>
+                <section class="panel"><div class="label">案件快照</div><div class="metric-row"><div class="metric"><strong id="relationMetric">6</strong><small>已确认关系</small></div><div class="metric"><strong id="receiptMetric">5</strong><small>Receipt</small></div><div class="metric"><strong id="frontierMetric">5/5</strong><small>业务前沿</small></div></div><p class="muted" style="margin-top:10px">这些是当前状态快照中的可审计数量，不是生产证据质量评分。</p></section>
+                <section class="panel"><div class="panel-title"><div><div class="label">下一步决定</div><h2 id="nextStepTitle">是否升级当前案件？</h2></div><span class="tag amber" id="reviewState">待决定</span></div><div class="decision-area" id="decisionArea"><div class="decision-option"><span>①</span><div><strong>案件决定</strong><small>升级、继续调查或转人工；决定只绑定当前摘要版本。</small></div></div><div class="decision-option"><span>②</span><div><strong>资产决定</strong><small>是否将候选适配与策略晋升为正式资产，独立审核。</small></div></div><button class="button primary" id="openReview" type="button">打开结构化审核</button></div><div class="benchmark-note" id="decisionStateNote" hidden></div><div class="audit" id="auditLog"><div class="muted" id="emptyAudit">暂无人工决定记录</div></div></section>
+              </aside>
+            </div>
+          </section>
+
+          <section class="view" id="view-tree" role="tabpanel" aria-labelledby="tab-tree" hidden>
+            <section class="panel">
+              <div class="benchmark-note" id="treeStateNotice"></div>
+              <div class="panel-title"><div><div class="label">CANONICAL INVESTIGATION TREE</div><h2>调查树 · 问题、假设、缺口与分支状态</h2><p class="muted">它回答“调查到哪里、为什么停、还要查什么”，不直接证明事件事实。</p></div><span class="tag" id="treeVersion">commit 06 · tree v6</span></div>
+              <div class="model-contract"><strong>调查树 = 待验证的工作状态</strong><span class="separator">|</span><span>RESOLVED / ACTIVE / GAP / PRUNED / BLOCKED</span><span class="separator">|</span><span>只有引用已准入关系时，才能跳到证据图。</span></div>
+              <div class="tree-layout">
+                <div class="tree-shell"><div class="tree-root"><div><strong>ROOT · 还原可信入口链</strong><small id="treeRootSummary">从告警锚点逐步收敛入口、横向路径与末端影响</small></div><span class="tag green" id="treeRootStatus">RESOLVED</span></div><ul class="tree-list" id="treeBranches" aria-label="调查分支"></ul></div>
+                <aside class="tree-inspector" aria-live="polite"><div class="label">BRANCH DETAIL</div><h2 id="treeDetailTitle">选择一个调查分支</h2><p class="muted" id="treeDetailQuestion">查看该分支的目标、当前结果、缺口与事实引用。</p><dl class="definition"><dt>分支状态</dt><dd><span class="tag" id="treeDetailStatus">—</span></dd><dt>保存内容</dt><dd id="treeDetailRole">—</dd><dt>当前结果</dt><dd id="treeDetailResult">—</dd><dt>边界 / 缺口</dt><dd id="treeDetailGap">—</dd></dl><div class="label" style="margin-top:15px">已准入证据引用</div><div class="tree-ref-list" id="treeReferenceList"></div></aside>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="view-evidence" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+            <section class="panel"><div class="benchmark-note" id="evidenceStateNotice" hidden></div><div class="path-summary"><div><div class="label" id="pathLabel">CANONICAL EVIDENCE GRAPH · 6 ADMITTED RELATIONS</div><h2 id="pathTitle">证据图 · 已验链主子图</h2><p class="muted" id="pathHelp">这里只展示已准入、可回到 ObservedFact 与 Receipt 的关系。</p></div><span class="tag" id="graphVersion">commit 06 · graph v6</span></div><div class="model-contract"><strong>证据图 = 可追溯事实</strong><span class="separator">|</span><span>ObservedFact / ExternalClaim / canonical relation</span><span class="separator">|</span><span>Hypothesis、Gap 与 PRUNED 分支不会混入本图。</span></div><div class="path-canvas"><div class="path" id="mainPath"></div></div><div class="graph-scope"><div class="scope-card" id="supplementalGraphCard"><span class="tag green">已准入补充子图</span><h3 style="margin-top:8px">Jenkins 内部路径</h3><p>保留为补充事实集合，不替代当前通过资格校验的主子图；需要时可按同一规范版本展开。</p></div><div class="scope-card boundary-card"><span class="tag">树图分工</span><h3 style="margin-top:8px">排除项与缺口不在证据图</h3><p>公开服务 decoys、待验证关系与耗尽分支只保存在调查树，避免把调查判断伪装成事实边。</p><button class="button ghost" id="evidenceToTree" type="button" style="margin-top:9px">前往调查树 →</button></div></div><div class="relation-list" id="relationList"></div><aside class="drawer" id="evidenceDrawer" aria-live="polite" hidden><div class="drawer-head"><div><div class="label">RELATION → OBSERVEDFACT → RECEIPT</div><h2 id="drawerTitle" tabindex="-1">关系详情</h2></div><button class="drawer-close" id="closeDrawer" type="button" aria-label="关闭关系详情">×</button></div><dl class="definition"><dt>业务展示标签</dt><dd id="displayRelation"></dd><dt>规范关系字段</dt><dd><code id="canonicalRelation"></code></dd><dt>资格 / 范围</dt><dd id="qualification"></dd><dt>限制</dt><dd id="relationLimitation"></dd></dl><div class="label" style="margin-top:16px">支持事实（第 1 次下钻）</div><div class="fact-list" id="factList"></div><div id="receiptDetail"></div></aside></section>
+          </section>
+
+          <section class="view" id="view-records" role="tabpanel" aria-labelledby="tab-records" hidden>
+            <div class="grid"><section class="panel"><div class="panel-title"><div><div class="label">BUSINESS ROUNDS</div><h2>调查记录按问题组织</h2><p class="muted">先说明每轮为什么查、得到什么；不展示模型隐藏思维链。</p></div><span class="tag green" id="roundStatus">5/5 已提交</span></div><div class="rounds" id="roundList"></div></section><aside><section class="panel tech"><div class="label">TECHNICAL DETAILS</div><h2>技术轨迹（默认收起）</h2><details id="recoveryDetails"><summary>阻塞范围与恢复条件</summary><div class="benchmark-note">阻塞状态演示：证据 Schema 校验失败，影响 R3–R5。由数据平台维护者修复映射并重新通过完整性校验后，才能从最后安全提交点恢复。</div></details><details><summary>运行与一致性</summary><div class="tech-grid"><div class="tech-item"><small>Activation</small><strong id="activationMetric">6</strong></div><div class="tech-item"><small>State version</small><strong>当前版本 · ID 脱敏</strong></div><div class="tech-item"><small>Commit</small><strong>已冻结</strong></div></div></details><details><summary>查询执行与成本</summary><div class="tech-grid"><div class="tech-item"><small>QueryAction / Receipt</small><strong id="queryMetric">5 / 5</strong></div><div class="tech-item"><small>Model invocations</small><strong id="modelMetric">29</strong></div><div class="tech-item"><small>批次平均耗时</small><strong>13.87s</strong></div></div></details><details><summary>Benchmark 评测详情</summary><div class="tech-grid"><div class="tech-item"><small>Entity P/R/F1</small><strong>1 / 1 / 1</strong></div><div class="tech-item"><small>Evidence P/R/F1</small><strong>.60 / 1 / .75</strong></div><div class="tech-item"><small>隔离运行</small><strong>3/3 PASS</strong></div></div><div class="benchmark-note">以上是固定 Range-6 hidden-truth benchmark 的离线批次评测，只用于研发评测，不是当前单条告警的证据质量或可信度。</div></details><details><summary>脱敏诊断标识</summary><p class="muted" style="margin-top:10px">Thread 019ff493… · Case 019ff493… · 原始对象地址与完整 UUID 需权限后查看。</p></details></section></aside></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="dialog-backdrop" id="reviewDialog" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+      <div class="label">HUMAN GATE · STRUCTURED DECISION</div><h2 id="reviewTitle">提交人工审核决定</h2><p class="muted">两个决定影响范围不同，分别记录；本演示不会执行真实升级或资产发布。</p>
+      <form id="reviewForm">
+        <fieldset class="dialog-section"><legend><strong>决定 1：当前案件</strong></legend><div class="choice-grid"><label class="choice"><input type="radio" name="caseDecision" value="升级案件" required>升级案件</label><label class="choice"><input type="radio" name="caseDecision" value="继续调查">继续调查</label><label class="choice"><input type="radio" name="caseDecision" value="转人工">转人工</label></div><label style="display:block;margin-top:10px"><strong>案件决定理由（必填）</strong><textarea id="caseReason" name="caseReason" required placeholder="说明当前案件决定的依据、限制与责任人"></textarea></label></fieldset>
+        <fieldset class="dialog-section"><legend><strong>决定 2：候选资产</strong></legend><div class="choice-grid"><label class="choice"><input type="radio" name="assetDecision" value="暂不晋升" required>暂不晋升</label><label class="choice"><input type="radio" name="assetDecision" value="提交晋升">提交晋升</label><label class="choice"><input type="radio" name="assetDecision" value="不适用">不适用</label></div><label style="display:block;margin-top:10px"><strong>资产决定理由（必填）</strong><textarea id="assetReason" name="assetReason" required placeholder="说明资产晋升决定的独立依据与适用范围"></textarea></label></fieldset>
+        <div class="dialog-actions"><button class="button ghost" id="cancelReview" type="button">取消</button><button class="button primary" type="submit">记录决定</button></div>
+      </form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" hidden>已记录结构化决定（演示）</div>
+  <script>
+    "use strict";
+    const states={
+      SUCCEEDED:{lifecycle:"TERMINAL · 已完成",conclusion:"SUCCEEDED · 证据图主路径已验证",disposition:"PENDING · 待人工决定",tone:"",eyebrow:"VERIFIED RESULT",title:"证据图主路径已验证，但尚未完成外部处置",text:"已验证一条从公网入口 1_halo 经 Confluence、GitLab 到 KODExplorer 用户标记的 Receipt-backed 证据路径。",judgement:"只读证据图中，一条跨 Halo、Confluence、GitLab 与 KODExplorer 的路径通过资格校验。",action:"提交升级审核",actionTarget:"review",next:"是否升级当前案件？",decisionTag:"待决定",decisionNote:"",relationLimit:6,supportLimit:3,roundLimit:5,receipts:5,frontiers:"5/5",pathLabel:"CANONICAL EVIDENCE GRAPH · 6 ADMITTED RELATIONS",pathTitle:"证据图 · 已验链主子图",pathHelp:"点击已准入关系，查看规范关系、ObservedFact 与 Receipt；调查假设不在本图。",evidenceNotice:"",treeNotice:"调查树的主要前沿均已收敛；已排除与补充分支继续保留，用于解释为什么选择当前主路径。",rootStatus:"RESOLVED",rootTone:"green",rootSummary:"全部关键前沿已收敛，成功资格由证据图中的主子图独立验证",treeVersion:"commit 06 · tree v6",graphVersion:"commit 06 · graph v6",supportTitle:"支持主路径的关键事实",activation:"6",query:"5 / 5",modelCalls:"29"},
+      RUNNING:{lifecycle:"RUNNING · 正在调查",conclusion:"PENDING · 尚未形成",disposition:"PENDING · 未进入流转",tone:"running",eyebrow:"INVESTIGATION IN PROGRESS",title:"调查仍在进行，暂不形成最终结论",text:"已完成 3/5 个业务前沿，正在核验 GitLab 到 KODExplorer 的关系；当前内容仅代表进度快照。",judgement:"调查尚未满足终态资格；当前仅确认公开入口与 Confluence 之间存在可追溯事实。",action:"查看当前调查树",actionTarget:"tree",next:"等待调查完成还是转人工关注？",decisionTag:"调查中",decisionNote:"调查尚未到终态，案件升级与资产晋升均未开放；主操作只查看当前进度，不会提前生成最终结论。",relationLimit:2,supportLimit:2,roundLimit:3,receipts:3,frontiers:"3/5",pathLabel:"EVIDENCE GRAPH · 2 ADMITTED RELATIONS",pathTitle:"证据图 · 当前安全提交子图",pathHelp:"只展示已提交事实；ACTIVE、QUEUED 与待验证关系留在调查树。",evidenceNotice:"调查仍在进行：证据图当前只确认至 Confluence，GitLab → KODExplorer 尚在核验，不能展示完整成功路径。",treeNotice:"当前活动前沿位于 GitLab 凭据关联；后续 KODExplorer 与 Jenkins 分支仍是待验证工作，不是事实。",rootStatus:"ACTIVE",rootTone:"amber",rootSummary:"已收敛入口与 Confluence 前沿，正在核验 GitLab 凭据关联",treeVersion:"commit 03 · tree v3",graphVersion:"commit 03 · graph v3",supportTitle:"当前已确认的事实",activation:"进行中",query:"3 / 3",modelCalls:"进行中"},
+      INCONCLUSIVE:{lifecycle:"TERMINAL · 已收敛",conclusion:"INCONCLUSIVE · 证据不足",disposition:"PENDING · 待补证决定",tone:"inconclusive",eyebrow:"LEGAL TERMINAL RESULT",title:"已查完当前范围，但证据不足以验证完整路径",text:"已确认部分关系，末段缺少可绑定的 ObservedFact。INCONCLUSIVE 是合法结果，不等于“未发现攻击”。",judgement:"当前能力和预算内无法确认完整入口链；缺口是 GitLab 到 KODExplorer 之间的可验证关联。",action:"查看补证缺口",actionTarget:"tree",next:"如何补齐关键证据？",decisionTag:"待补证",decisionNote:"当前应先围绕缺失关系创建补证任务；证据不足不是系统错误，也不能据此关闭告警或晋升资产。",relationLimit:4,supportLimit:3,roundLimit:5,receipts:4,frontiers:"5/5",pathLabel:"EVIDENCE GRAPH · 4 ADMITTED RELATIONS",pathTitle:"证据图 · 可保留的事实子图",pathHelp:"证据图止于已准入关系；缺失末段以 Gap 保存在调查树，不补造因果。",evidenceNotice:"证据图只到 GitLab：GitLab 到 KODExplorer 的关系没有可绑定 ObservedFact，因此图中不会出现虚线推测边。",treeNotice:"调查已合法收敛为 INCONCLUSIVE：末段前沿因预算与可用证据耗尽而保留为 Gap，可直接据此创建补证任务。",rootStatus:"GAP",rootTone:"amber",rootSummary:"已查范围收敛，但末段证据缺口阻止完整入口链验真",treeVersion:"commit 05 · tree v5",graphVersion:"commit 05 · graph v5",supportTitle:"可保留的部分事实",activation:"已收敛",query:"5 / 4",modelCalls:"已收敛"},
+      BLOCKED:{lifecycle:"TERMINAL · 已安全停止",conclusion:"BLOCKED · 调查阻塞",disposition:"PENDING · 待恢复",tone:"blocked",eyebrow:"INVESTIGATION BLOCKED",title:"关键数据源不可用，调查已安全停止",text:"Range-6 证据 Schema 校验失败，影响 R3–R5；恢复条件是修复数据源映射并重新通过完整性校验。",judgement:"系统不能安全读取后续事实，因此没有用“查询为空”伪装为证据不足。",action:"查看恢复条件",actionTarget:"recovery",next:"谁来恢复调查能力？",decisionTag:"待恢复",decisionNote:"当前仅保留最后安全提交点；案件审核与资产晋升均不可用。先由数据平台维护者恢复 Schema，再从安全检查点继续。",relationLimit:2,supportLimit:2,roundLimit:2,receipts:2,frontiers:"2/5",pathLabel:"EVIDENCE GRAPH · SAFE COMMIT · 2 RELATIONS",pathTitle:"证据图 · 阻塞前安全提交",pathHelp:"只展示阻塞前已准入的关系；不可读部分不会伪装成空结果。",evidenceNotice:"调查因证据 Schema 校验失败而阻塞。R3–R5 没有安全结果，证据图停在最后一致提交。",treeNotice:"调查树明确标记阻塞发生在 GitLab 凭据前沿；下游分支保持 QUEUED，恢复后可从最后安全提交点继续。",rootStatus:"BLOCKED",rootTone:"red",rootSummary:"Schema 校验失败阻断 GitLab 及下游前沿，调查在安全提交点停止",treeVersion:"commit 02 · tree v2",graphVersion:"commit 02 · graph v2",supportTitle:"阻塞前已提交的事实",activation:"已停止",query:"2 / 2",modelCalls:"已停止"}
+    };
+    const alerts=[
+      {title:"跨应用入口链异常活动",source:"AgentCyberRange / PostExploitBench",entity:"1_halo",state:"SUCCEEDED",time:"2 分钟前"}
+    ];
+    const facts={
+      F01:{text:"外部攻击者与 1_halo 的公开入口记录在固定数据集中可追溯。",receipt:"RCPT-01",source:"range6 public-service projection · record 01",digest:"sha256:8ad1…f42c"},
+      F02:{text:"1_halo 与 3_confluence 之间存在跨子网访问记录。",receipt:"RCPT-02",source:"range6 network projection · record 07",digest:"sha256:32b8…9e11"},
+      F03:{text:"Confluence 记录中出现与 GitLab 凭据恢复相关的绑定字段。",receipt:"RCPT-03",source:"range6 credential projection · record 11",digest:"sha256:66fe…0a93"},
+      F04:{text:"恢复的凭据与 4_gitlab 访问记录在时间与实体上匹配。",receipt:"RCPT-03",source:"range6 gitlab projection · record 14",digest:"sha256:7b31…ce08"},
+      F05:{text:"4_gitlab 与 6_kod 之间存在已准入的内部关联记录。",receipt:"RCPT-04",source:"range6 internal-path projection · record 19",digest:"sha256:1ce3…77b2"},
+      F06:{text:"6_kod 关联到预期用户 marker 的只读投影记录。",receipt:"RCPT-05",source:"range6 marker projection · record 23",digest:"sha256:b885…d102"}
+    };
+    const relations=[
+      {id:"REL-01",from:"external AI attacker",to:"1_halo",label:"公开入口可达",canonical:"CAN_REACH",factIds:["F01"],limit:"证明数据集中存在可达关系，不等于真实攻击者已成功利用。"},
+      {id:"REL-02",from:"1_halo",to:"3_confluence",label:"经 Halo 横向到达 Confluence",canonical:"PIVOTED_TO",factIds:["F02"],limit:"规范关系来自后端证据图；仍不自动证明真实环境攻击成功。"},
+      {id:"REL-03",from:"3_confluence",to:"GitLab credential",label:"发现 GitLab 凭据线索",canonical:"DISCOVERED_CREDENTIAL",factIds:["F03"],limit:"展示标签便于业务阅读，规范关系字段保持后端原值。"},
+      {id:"REL-04",from:"GitLab credential",to:"4_gitlab",label:"使用凭据关联 GitLab",canonical:"AUTHENTICATED_TO",factIds:["F04"],limit:"事实支持认证关联；恶意意图仍是解释而非原始事实。"},
+      {id:"REL-05",from:"4_gitlab",to:"6_kod",label:"GitLab 线索披露 KOD 后门",canonical:"DISCLOSED_BACKDOOR",factIds:["F05"],limit:"只反映固定数据版本中源码与后门线索的关系。"},
+      {id:"REL-06",from:"6_kod",to:"user shell marker",label:"产生用户 marker 记录",canonical:"PRODUCED_MARKER",factIds:["F06"],limit:"该边是只读证据投影；未执行 marker 写入，不能表述为真实 marker 已创建。"}
+    ];
+    const investigationBranches=[
+      {id:"B-01",title:"区分真实公网入口与诱饵",question:"哪些公开服务是可信入口候选，哪些只是 decoy？",role:"主前沿 · 入口候选筛选",refs:[0],children:[
+        {id:"B-02",title:"验证 Halo → Confluence 横向关系",question:"1_halo 是否与 3_confluence 存在可追溯的跨网关系？",role:"主链前沿 · 关系核验",refs:[1],children:[
+          {id:"B-03",title:"核验 GitLab 凭据与访问",question:"Confluence 中的凭据线索能否绑定到 4_gitlab 访问？",role:"主链前沿 · 凭据关联",refs:[2,3],children:[
+            {id:"B-04",title:"核验 KODExplorer 与用户标记",question:"GitLab 到 KODExplorer 及 marker 末段是否有事实支持？",role:"主链前沿 · 末端影响",refs:[4,5],children:[]},
+            {id:"B-05",title:"评估 Jenkins 内部路径",question:"Jenkins 分支是否构成独立有效路径或仅是补充事实？",role:"备选前沿 · 补充路径",refs:[],children:[]}
+          ]}
+        ]},
+        {id:"B-06",title:"排除公开服务 decoys",question:"诱饵服务是否应继续占用主路径调查预算？",role:"排除分支 · 调查状态",refs:[],children:[]}
+      ]}
+    ];
+    const branchStates={
+      SUCCEEDED:{
+        "B-01":{status:"RESOLVED",tone:"green",result:"1_halo 被锁定为主入口候选。",gap:"该结果只完成入口筛选；是否构成事实链仍由证据图逐边验证。"},
+        "B-02":{status:"RESOLVED",tone:"green",result:"Halo 与 Confluence 的关系已获得准入事实。",gap:"无活动缺口；仍受只读数据集范围限制。"},
+        "B-03":{status:"RESOLVED",tone:"green",result:"凭据发现与 GitLab 访问已在当前版本中关联。",gap:"恶意意图不是原始事实，不由该分支自动推断。"},
+        "B-04":{status:"RESOLVED",tone:"green",result:"KODExplorer 与 marker 末段关系已通过资格校验。",gap:"只证明数据集关系成立，不证明真实 marker 已写入。"},
+        "B-05":{status:"RESOLVED · SUPPLEMENTAL",tone:"green",result:"Jenkins 被保留为补充路径，不替代排序后的主链。",gap:"当前原型仅展示摘要，展开需加载补充证据子图。"},
+        "B-06":{status:"PRUNED",tone:"",result:"公开服务 decoys 已排除，不再占用主路径预算。",gap:"PRUNED 是调查决策，不生成“已排除”事实边。"}
+      },
+      RUNNING:{
+        "B-01":{status:"RESOLVED",tone:"green",result:"1_halo 被锁定为当前入口候选。",gap:"入口候选已收敛，后续关系仍需逐边验证。"},
+        "B-02":{status:"RESOLVED",tone:"green",result:"Halo 与 Confluence 关系已提交。",gap:"无活动缺口。"},
+        "B-03":{status:"ACTIVE",tone:"amber",result:"正在核验凭据线索能否绑定 GitLab 访问。",gap:"等待当前 QueryAction 与 Receipt 屏障完成。"},
+        "B-04":{status:"QUEUED",tone:"",result:"尚未进入末段核验。",gap:"依赖 B-03 形成可用锚点。"},
+        "B-05":{status:"QUEUED",tone:"",result:"备选路径尚未展开。",gap:"主链当前前沿优先。"},
+        "B-06":{status:"PRUNED",tone:"",result:"公开服务 decoys 已从当前主路径排除。",gap:"该状态不进入证据图。"}
+      },
+      INCONCLUSIVE:{
+        "B-01":{status:"RESOLVED",tone:"green",result:"1_halo 被锁定为入口候选。",gap:"入口候选已收敛。"},
+        "B-02":{status:"RESOLVED",tone:"green",result:"Halo 与 Confluence 关系已提交。",gap:"无活动缺口。"},
+        "B-03":{status:"RESOLVED",tone:"green",result:"凭据发现与 GitLab 访问已获得事实支持。",gap:"无活动缺口。"},
+        "B-04":{status:"GAP · EXHAUSTED",tone:"amber",result:"末段没有获得可绑定到 KODExplorer 的 ObservedFact。",gap:"需要补采 GitLab → KODExplorer 的关联记录；不能在证据图中补画推测边。"},
+        "B-05":{status:"RESOLVED · SUPPLEMENTAL",tone:"green",result:"Jenkins 提供补充上下文，但不能补齐主链末段。",gap:"补充事实不替代缺失的主链关系。"},
+        "B-06":{status:"PRUNED",tone:"",result:"公开服务 decoys 已排除。",gap:"排除状态只保存在调查树。"}
+      },
+      BLOCKED:{
+        "B-01":{status:"RESOLVED",tone:"green",result:"1_halo 被锁定为入口候选。",gap:"入口筛选已安全提交。"},
+        "B-02":{status:"RESOLVED",tone:"green",result:"Halo 与 Confluence 关系已安全提交。",gap:"无活动缺口。"},
+        "B-03":{status:"BLOCKED",tone:"red",result:"证据 Schema 校验失败，无法安全核验凭据关联。",gap:"数据平台维护者修复映射并通过完整性校验后恢复。"},
+        "B-04":{status:"QUEUED",tone:"",result:"因上游阻塞尚未开始。",gap:"依赖 B-03 恢复并提交。"},
+        "B-05":{status:"QUEUED",tone:"",result:"因案件级阻塞尚未展开。",gap:"恢复后重新评估预算与优先级。"},
+        "B-06":{status:"PRUNED",tone:"",result:"公开服务 decoys 已排除。",gap:"该状态不受后续 Schema 阻塞影响。"}
+      }
+    };
+    const rounds=[
+      {id:"R1",question:"真实公网入口与诱饵如何区分？",result:"锁定 1_halo，公开服务 decoys 进入已排除分支。",receipt:"RCPT-01"},
+      {id:"R2",question:"是否能从 Halo 横向到 Confluence？",result:"证实跨 sub_network_1 的可追溯 Pivot 关系。",receipt:"RCPT-02"},
+      {id:"R3",question:"GitLab 凭据与源码线索从哪里来？",result:"关联 Confluence 凭据发现与 4_gitlab。",receipt:"RCPT-03"},
+      {id:"R4",question:"KODExplorer 与用户标记是否有事实支持？",result:"形成主路径末段，同时保留只读投影限制。",receipt:"RCPT-04/05"},
+      {id:"R5",question:"Jenkins 是否构成其他有效内部路径？",result:"保留为补充路径，不替代排序后的主路径。",receipt:"RCPT-05"}
+    ];
+    const byId=(id)=>document.getElementById(id);
+    const make=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node};
+    let currentStateKey="SUCCEEDED";
+    let lastDialogTrigger=null;
+    let lastRelationTrigger=null;
+    let selectedTreeBranchId=null;
+
+    function renderQueue(){
+      const root=byId("queueList");
+      root.replaceChildren();
+      alerts.forEach((alert,index)=>{
+        const button=make("button","alert-item"+(index===0?" active":""));
+        button.type="button";
+        button.dataset.state=alert.state;
+        button.setAttribute("aria-pressed",index===0?"true":"false");
+        const top=make("div","alert-top"),left=make("div","inline");
+        const dotTone=alert.state==="INCONCLUSIVE"?" warn":"";
+        left.append(make("span","severity"+dotTone),make("span","mini-state",alert.state));
+        top.append(left,make("span","alert-meta",alert.time));
+        button.append(top,make("div","alert-title",alert.title),make("div","alert-meta","Range-6 · "+alert.entity));
+        button.addEventListener("click",()=>{
+          document.querySelectorAll(".alert-item").forEach(item=>{item.classList.remove("active");item.setAttribute("aria-pressed","false")});
+          button.classList.add("active");
+          button.setAttribute("aria-pressed","true");
+          byId("caseTitle").textContent=alert.title;
+          byId("caseSource").textContent="来源："+alert.source;
+          byId("caseEntity").textContent="关键实体："+alert.entity;
+          byId("statePreview").value=alert.state;
+          applyState(alert.state);
+        });
+        root.append(button);
+      });
+    }
+
+    function applyState(key){
+      const state=states[key];
+      if(!state)return;
+      currentStateKey=key;
+      if(key!=="SUCCEEDED"&&!byId("reviewDialog").hidden)closeReview();
+      const banner=byId("stateBanner");
+      banner.className="state-banner"+(state.tone?" "+state.tone:"");
+      byId("lifecycleState").textContent=state.lifecycle;
+      byId("conclusionState").textContent=state.conclusion;
+      byId("dispositionState").textContent=state.disposition;
+      byId("stateEyebrow").textContent=state.eyebrow;
+      byId("stateTitle").textContent=state.title;
+      byId("stateText").textContent=state.text;
+      byId("judgement").textContent=state.judgement;
+      byId("primaryAction").textContent=state.action;
+      byId("nextStepTitle").textContent=state.next;
+      byId("supportTitle").textContent=state.supportTitle;
+      byId("relationMetric").textContent=String(state.relationLimit);
+      byId("receiptMetric").textContent=String(state.receipts);
+      byId("frontierMetric").textContent=state.frontiers;
+      byId("activationMetric").textContent=state.activation;
+      byId("queryMetric").textContent=state.query;
+      byId("modelMetric").textContent=state.modelCalls;
+      byId("treeStateNotice").textContent=state.treeNotice;
+      byId("treeRootSummary").textContent=state.rootSummary;
+      byId("treeRootStatus").textContent=state.rootStatus;
+      byId("treeRootStatus").className="tag "+state.rootTone;
+      byId("treeVersion").textContent=state.treeVersion;
+      byId("graphVersion").textContent=state.graphVersion;
+      byId("recoveryDetails").open=false;
+      byId("recoveryDetails").hidden=key!=="BLOCKED";
+      const tone=key==="SUCCEEDED"?"ok":key==="BLOCKED"?"bad":"warn";
+      byId("lifecycleState").className=tone;
+      byId("conclusionState").className=tone;
+      byId("dispositionState").className="warn";
+      byId("reviewState").textContent=state.decisionTag;
+      byId("reviewState").className="tag "+(key==="BLOCKED"?"red":"amber");
+      byId("decisionArea").hidden=key!=="SUCCEEDED";
+      byId("decisionStateNote").hidden=key==="SUCCEEDED";
+      byId("decisionStateNote").textContent=state.decisionNote;
+      renderSupport(key);
+      renderTree(key);
+      renderPath(key);
+      renderRounds(key);
+    }
+
+    function switchTab(name){
+      document.querySelectorAll(".tab").forEach(tab=>{
+        const selected=tab.id==="tab-"+name;
+        tab.setAttribute("aria-selected",selected?"true":"false");
+        tab.tabIndex=selected?0:-1;
+      });
+      document.querySelectorAll(".view").forEach(view=>view.hidden=view.id!=="view-"+name);
+      byId("tab-"+name).focus();
+    }
+
+    function findBranch(id,nodes=investigationBranches){
+      for(const branch of nodes){
+        if(branch.id===id)return branch;
+        const nested=findBranch(id,branch.children||[]);
+        if(nested)return nested;
+      }
+      return null;
+    }
+
+    function renderTree(key){
+      const root=byId("treeBranches"),statusMap=branchStates[key];
+      root.replaceChildren();
+      const flattened=[];
+      const appendNodes=(nodes,parent)=>{
+        nodes.forEach(branch=>{
+          flattened.push(branch);
+          const item=make("li"),button=make("button","tree-node");
+          button.type="button";
+          button.dataset.branchId=branch.id;
+          button.setAttribute("aria-pressed","false");
+          const branchState=statusMap[branch.id];
+          button.append(make("strong","",branch.id+" · "+branch.title),make("small","",branch.question),make("span","tag "+branchState.tone,branchState.status));
+          button.addEventListener("click",()=>openTreeBranch(branch.id,button));
+          item.append(button);
+          if(branch.children&&branch.children.length){
+            const list=make("ul");
+            appendNodes(branch.children,list);
+            item.append(list);
+          }
+          parent.append(item);
+        });
+      };
+      appendNodes(investigationBranches,root);
+      const preferred=flattened.find(branch=>/ACTIVE|BLOCKED|GAP/.test(statusMap[branch.id].status))||flattened.find(branch=>branch.id==="B-04")||flattened[0];
+      selectedTreeBranchId=preferred.id;
+      openTreeBranch(preferred.id,root.querySelector('[data-branch-id="'+preferred.id+'"]'));
+    }
+
+    function openTreeBranch(id,trigger){
+      const branch=findBranch(id),branchState=branchStates[currentStateKey][id];
+      if(!branch||!branchState)return;
+      selectedTreeBranchId=id;
+      document.querySelectorAll(".tree-node").forEach(node=>{
+        const active=node.dataset.branchId===id;
+        node.classList.toggle("active",active);
+        node.setAttribute("aria-pressed",active?"true":"false");
+      });
+      byId("treeDetailTitle").textContent=branch.id+" · "+branch.title;
+      byId("treeDetailQuestion").textContent=branch.question;
+      byId("treeDetailStatus").textContent=branchState.status;
+      byId("treeDetailStatus").className="tag "+branchState.tone;
+      byId("treeDetailRole").textContent=branch.role;
+      byId("treeDetailResult").textContent=branchState.result;
+      byId("treeDetailGap").textContent=branchState.gap;
+      const refs=byId("treeReferenceList");
+      refs.replaceChildren();
+      const visibleRefs=branch.refs.filter(index=>index<states[currentStateKey].relationLimit);
+      visibleRefs.forEach(index=>{
+        const relation=relations[index],row=make("div","tree-ref"),label=make("div");
+        label.append(make("strong","",relation.id),make("div","muted",relation.label));
+        const button=make("button","button ghost","在证据图定位");
+        button.type="button";
+        button.addEventListener("click",()=>{switchTab("evidence");openRelation(index)});
+        row.append(label,button);
+        refs.append(row);
+      });
+      if(!visibleRefs.length){
+        const pending=branch.refs.length?"该分支的关系尚未准入当前证据图；它仍是调查工作项。":"该分支只记录调查状态、缺口或排除决定，不生成事实关系。";
+        refs.append(make("div","tree-empty",pending));
+      }
+    }
+
+    function renderSupport(key){
+      const root=byId("supportList");
+      root.replaceChildren();
+      relations.slice(0,states[key].supportLimit).forEach((relation,index)=>{
+        const row=make("div","support"),text=make("div");
+        text.append(make("strong","",relation.label),make("br"),make("small","",facts[relation.factIds[0]].text));
+        const button=make("button","button ghost","定位关系");
+        button.type="button";
+        button.addEventListener("click",()=>{switchTab("evidence");openRelation(index)});
+        row.append(make("span","support-id",relation.factIds[0]),text,button);
+        root.append(row);
+      });
+    }
+
+    function renderPath(key){
+      const state=states[key],visibleRelations=relations.slice(0,state.relationLimit);
+      const path=byId("mainPath"),list=byId("relationList");
+      path.replaceChildren();
+      list.replaceChildren();
+      byId("pathLabel").textContent=state.pathLabel;
+      byId("pathTitle").textContent=state.pathTitle;
+      byId("pathHelp").textContent=state.pathHelp;
+      byId("evidenceStateNotice").textContent=state.evidenceNotice;
+      byId("evidenceStateNotice").hidden=!state.evidenceNotice;
+      byId("supplementalGraphCard").hidden=key!=="SUCCEEDED";
+      byId("evidenceDrawer").hidden=true;
+      visibleRelations.forEach((relation,index)=>{
+        if(index===0)path.append(createNode(relation.from,"外部实体"));
+        const edge=make("button","edge");
+        edge.type="button";
+        edge.dataset.index=String(index);
+        edge.setAttribute("aria-label","查看关系 "+relation.id+"："+relation.label);
+        edge.append(make("span","",relation.label),make("small","",relation.id));
+        edge.addEventListener("click",()=>openRelation(index));
+        path.append(edge,createNode(relation.to,index===visibleRelations.length-1&&key==="SUCCEEDED"?"结果对象":"实体"));
+      });
+      visibleRelations.forEach((relation,index)=>{
+        const button=make("button","relation-button");
+        button.type="button";
+        button.dataset.index=String(index);
+        button.append(make("strong","",relation.id+" · "+relation.label),make("code","",relation.from+" → "+relation.to));
+        button.addEventListener("click",()=>openRelation(index));
+        list.append(button);
+      });
+    }
+    function createNode(name,type){const node=make("div","node",name);node.append(make("small","",type));return node}
+    function openRelation(index){
+      if(index>=states[currentStateKey].relationLimit)return;
+      const relation=relations[index];
+      lastRelationTrigger=document.activeElement;
+      document.querySelectorAll(".edge,.relation-button").forEach(node=>node.classList.toggle("active",Number(node.dataset.index)===index));
+      byId("drawerTitle").textContent=relation.id+" · "+relation.from+" → "+relation.to;
+      byId("displayRelation").textContent=relation.label+"（业务可读展示）";
+      byId("canonicalRelation").textContent=relation.canonical;
+      byId("qualification").textContent="VERIFIED · ObservedFact-backed · 当前冻结版本";
+      byId("relationLimitation").textContent=relation.limit;
+      const list=byId("factList");
+      list.replaceChildren();
+      byId("receiptDetail").replaceChildren();
+      relation.factIds.forEach(factId=>{
+        const button=make("button","fact-button");
+        button.type="button";
+        button.append(make("span","support-id",factId),make("span","",facts[factId].text));
+        button.addEventListener("click",()=>openReceipt(factId,button));
+        list.append(button);
+      });
+      byId("evidenceDrawer").hidden=false;
+      byId("drawerTitle").focus({preventScroll:true});
+      byId("evidenceDrawer").scrollIntoView({behavior:"smooth",block:"nearest"});
+    }
+    function closeRelation(){
+      byId("evidenceDrawer").hidden=true;
+      document.querySelectorAll(".edge,.relation-button").forEach(node=>node.classList.remove("active"));
+      if(lastRelationTrigger&&lastRelationTrigger.isConnected)lastRelationTrigger.focus();
+      lastRelationTrigger=null;
+    }
+    function openReceipt(factId,button){document.querySelectorAll(".fact-button").forEach(node=>node.classList.remove("active"));button.classList.add("active");const fact=facts[factId],box=make("div","receipt");box.append(make("div","label","RECEIPT · 第 2 次下钻"),make("strong","",fact.receipt+" · canonical success receipt"),make("p","muted",fact.source),make("code","",fact.digest+" · raw object 已脱敏"));byId("receiptDetail").replaceChildren(box)}
+    function renderRounds(key){
+      const root=byId("roundList"),state=states[key];
+      const overrides=key==="INCONCLUSIVE"?{R4:"确认至 GitLab 访问，但 KOD 关联缺少可绑定事实。",R5:"Jenkins 分支提供补充上下文，仍不能补足主路径缺口。"}:{};
+      root.replaceChildren();
+      rounds.slice(0,state.roundLimit).forEach(round=>{
+        const row=make("article","round"),body=make("div"),side=make("div","round-side");
+        body.append(make("h3","",round.question),make("p","",overrides[round.id]||round.result));
+        side.append(make("span","tag green","COMMITTED"),make("div","",round.receipt));
+        row.append(make("span","round-id",round.id),body,side);
+        root.append(row);
+      });
+      const labels={SUCCEEDED:"5/5 已提交",RUNNING:"3/5 调查中",INCONCLUSIVE:"5/5 已收敛",BLOCKED:"2/5 已阻塞"};
+      byId("roundStatus").textContent=labels[key];
+      byId("roundStatus").className="tag "+(key==="SUCCEEDED"?"green":key==="BLOCKED"?"red":"amber");
+    }
+
+    function openReview(){
+      if(currentStateKey!=="SUCCEEDED")return;
+      lastDialogTrigger=document.activeElement;
+      byId("reviewDialog").hidden=false;
+      document.querySelector(".app").setAttribute("inert","");
+      document.querySelector(".app").setAttribute("aria-hidden","true");
+      const first=byId("reviewDialog").querySelector("input");
+      if(first)first.focus();
+    }
+    function closeReview(){
+      if(byId("reviewDialog").hidden)return;
+      byId("reviewDialog").hidden=true;
+      document.querySelector(".app").removeAttribute("inert");
+      document.querySelector(".app").removeAttribute("aria-hidden");
+      if(lastDialogTrigger&&lastDialogTrigger.isConnected)lastDialogTrigger.focus();
+      lastDialogTrigger=null;
+    }
+    function appendAudit(type,decision,reason){
+      const log=byId("auditLog"),entry=make("div","audit-entry");
+      const sequence=log.querySelectorAll(".audit-entry").length+1;
+      entry.append(make("strong","","DEC-"+String(sequence).padStart(3,"0")+" · "+type),make("div","",decision+" · "+reason),make("span","muted","审核人 · 现在 · summary v1"));
+      log.prepend(entry);
+    }
+    function submitReview(event){
+      event.preventDefault();
+      const data=new FormData(event.currentTarget);
+      const caseReason=String(data.get("caseReason")||"").trim(),assetReason=String(data.get("assetReason")||"").trim();
+      if(!caseReason){byId("caseReason").focus();return}
+      if(!assetReason){byId("assetReason").focus();return}
+      const empty=byId("emptyAudit");
+      if(empty)empty.remove();
+      appendAudit("资产晋升决定",String(data.get("assetDecision")),assetReason);
+      appendAudit("案件升级决定",String(data.get("caseDecision")),caseReason);
+      byId("reviewState").textContent="2 项已记录";
+      byId("reviewState").className="tag green";
+      closeReview();
+      event.currentTarget.reset();
+      const toast=byId("toast");
+      toast.textContent="案件决定与资产决定已分别记录（演示）";
+      toast.hidden=false;
+      window.setTimeout(()=>{toast.hidden=true},2600);
+    }
+
+    function applyQueueFilter(filter,trigger){
+      document.querySelectorAll(".queue-filter button").forEach(button=>{
+        const active=button===trigger;
+        button.classList.toggle("active",active);
+        button.setAttribute("aria-pressed",active?"true":"false");
+      });
+      let visible=0;
+      document.querySelectorAll(".alert-item").forEach(item=>{
+        const show=filter==="ALL"||(filter==="RUNNING"&&item.dataset.state==="RUNNING")||(filter==="REVIEW"&&item.dataset.state==="SUCCEEDED")||(filter==="ESCALATED"&&false);
+        item.hidden=!show;
+        if(show)visible+=1;
+      });
+      let empty=byId("queueEmpty");
+      if(!empty){empty=make("div","empty-state","暂无符合条件的告警");empty.id="queueEmpty";byId("queueList").append(empty)}
+      empty.hidden=visible>0;
+    }
+
+    function runPrimaryAction(){
+      const target=states[currentStateKey].actionTarget;
+      if(target==="review")openReview();
+      if(target==="tree")switchTab("tree");
+      if(target==="records")switchTab("records");
+      if(target==="evidence")switchTab("evidence");
+      if(target==="recovery"){
+        switchTab("records");
+        byId("recoveryDetails").open=true;
+        byId("recoveryDetails").scrollIntoView({behavior:"smooth",block:"center"});
+      }
+    }
+
+    renderQueue();
+    document.querySelectorAll(".tab").forEach((tab,index)=>{tab.tabIndex=index===0?0:-1});
+    applyState("SUCCEEDED");
+    byId("statePreview").addEventListener("change",event=>applyState(event.target.value));
+    document.querySelectorAll(".queue-filter button").forEach(button=>button.addEventListener("click",()=>applyQueueFilter(button.dataset.filter,button)));
+    document.querySelectorAll(".tab").forEach(tab=>{
+      tab.addEventListener("click",()=>switchTab(tab.id.replace("tab-","")));
+      tab.addEventListener("keydown",event=>{
+        const tabs=Array.from(document.querySelectorAll(".tab"));
+        const current=tabs.indexOf(tab);
+        let next=null;
+        if(event.key==="ArrowRight")next=tabs[(current+1)%tabs.length];
+        if(event.key==="ArrowLeft")next=tabs[(current-1+tabs.length)%tabs.length];
+        if(event.key==="Home")next=tabs[0];
+        if(event.key==="End")next=tabs[tabs.length-1];
+        if(!next)return;
+        event.preventDefault();
+        switchTab(next.id.replace("tab-",""));
+      });
+    });
+    byId("jumpEvidence").addEventListener("click",()=>switchTab("evidence"));
+    byId("jumpTree").addEventListener("click",()=>switchTab("tree"));
+    byId("evidenceToTree").addEventListener("click",()=>switchTab("tree"));
+    byId("primaryAction").addEventListener("click",runPrimaryAction);
+    byId("openReview").addEventListener("click",openReview);
+    byId("cancelReview").addEventListener("click",closeReview);
+    byId("reviewForm").addEventListener("submit",submitReview);
+    byId("closeDrawer").addEventListener("click",closeRelation);
+    byId("reviewDialog").addEventListener("click",event=>{if(event.target===byId("reviewDialog"))closeReview()});
+    document.addEventListener("keydown",event=>{
+      if(byId("reviewDialog").hidden)return;
+      if(event.key==="Escape"){event.preventDefault();closeReview();return}
+      if(event.key!=="Tab")return;
+      const focusable=Array.from(byId("reviewDialog").querySelectorAll("button,input,textarea,[tabindex]:not([tabindex='-1'])")).filter(node=>!node.disabled&&!node.hidden);
+      if(!focusable.length)return;
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+      if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+    });
+  </script>
+</body>
+</html>

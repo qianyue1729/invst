@@ -3,8 +3,13 @@ param(
     [ValidateSet("auto", "offline", "deepseek", "openai")]
     [string]$Mode = "auto",
     [string]$Model = "",
+    [ValidateSet("agentcyberrange-range6", "splunk-first-time-windows-service", "dedale-apt-2.5g")]
+    [string]$Scenario = "agentcyberrange-range6",
     [int]$BackendPort = 2024,
     [int]$UiPort = 3000,
+    [string]$ListenAddress = "127.0.0.1",
+    [string]$BackendListenAddress = "127.0.0.1",
+    [switch]$SkipDatasetSetup,
     [switch]$NoBrowser
 )
 
@@ -26,7 +31,9 @@ if (Test-Path (Join-Path $uiPath "node_modules")) {
 else {
     & (Join-Path $PSScriptRoot "setup-demo-ui.ps1")
 }
-& (Join-Path $PSScriptRoot "setup-demo-dataset.ps1")
+if (-not $SkipDatasetSetup) {
+    & (Join-Path $PSScriptRoot "setup-demo-dataset.ps1") -Scenario $Scenario
+}
 & (Join-Path $PSScriptRoot "setup-demo-postgres.ps1")
 
 if (-not (Test-Path $runPath)) {
@@ -39,6 +46,7 @@ $uiErr = Join-Path $runPath "ui.stderr.log"
 
 $env:PYTHONUTF8 = "1"
 $env:INVST_DEMO_MODE = $Mode
+$env:INVST_DEMO_SCENARIO = $Scenario
 $env:INVST_DEMO_POSTGRES_DSN = "postgresql://invst:invst-dev-only@127.0.0.1:5432/invst"
 if ($Mode -eq "openai") {
     if (-not $Model) {
@@ -52,11 +60,18 @@ if ($Mode -eq "openai") {
 
 $uv = (Get-Command uv -ErrorAction Stop).Source
 $yarn = (Get-Command yarn.cmd -ErrorAction Stop).Source
+$env:INVST_DEMO_BACKEND_URL = "http://127.0.0.1:$BackendPort"
+if ($ListenAddress -eq "0.0.0.0") {
+    $env:INVST_DEMO_ALLOWED_DEV_ORIGINS = ((Get-NetIPAddress -AddressFamily IPv4 `
+        -ErrorAction SilentlyContinue | Where-Object {
+            $_.IPAddress -ne "127.0.0.1" -and $_.IPAddress -notlike "169.254.*"
+        } | Select-Object -ExpandProperty IPAddress -Unique) -join ",")
+}
 $backendArgs = @(
     "run", "langgraph", "dev", "--config", "langgraph.json",
-    "--host", "127.0.0.1", "--port", "$BackendPort", "--no-browser", "--allow-blocking"
+    "--host", $BackendListenAddress, "--port", "$BackendPort", "--no-browser", "--allow-blocking"
 )
-$uiArgs = @("dev", "--hostname", "127.0.0.1", "--port", "$UiPort")
+$uiArgs = @("dev", "--hostname", $ListenAddress, "--port", "$UiPort")
 
 $backend = Start-Process -FilePath $uv -ArgumentList $backendArgs `
     -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru `
@@ -70,23 +85,33 @@ $ui = Start-Process -FilePath $yarn -ArgumentList $uiArgs `
     ui_pid = $ui.Id
     backend_port = $BackendPort
     ui_port = $UiPort
+    scenario = $Scenario
+    listen_address = $ListenAddress
+    backend_listen_address = $BackendListenAddress
     started_at = (Get-Date).ToString("o")
 } | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $runPath "demo-processes.json")
 
 try {
+    $backendHealthAddress = if ($BackendListenAddress -eq "0.0.0.0") {
+        "127.0.0.1"
+    }
+    else {
+        $BackendListenAddress
+    }
+    $uiHealthAddress = if ($ListenAddress -eq "0.0.0.0") { "127.0.0.1" } else { $ListenAddress }
     $backendReady = $false
     $uiReady = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
         if (-not $backendReady) {
             try {
-                Invoke-WebRequest "http://127.0.0.1:$BackendPort/ok" -UseBasicParsing | Out-Null
+                Invoke-WebRequest "http://$backendHealthAddress`:$BackendPort/ok" -UseBasicParsing | Out-Null
                 $backendReady = $true
             }
             catch {}
         }
         if (-not $uiReady) {
             try {
-                Invoke-WebRequest "http://127.0.0.1:$UiPort" -UseBasicParsing | Out-Null
+                Invoke-WebRequest "http://$uiHealthAddress`:$UiPort" -UseBasicParsing | Out-Null
                 $uiReady = $true
             }
             catch {}
@@ -105,11 +130,12 @@ catch {
     throw
 }
 
-Write-Host "Deep Agent backend: http://127.0.0.1:$BackendPort"
-Write-Host "Deep Agents UI:     http://127.0.0.1:$UiPort"
+Write-Host "Deep Agent backend: http://$BackendListenAddress`:$BackendPort"
+Write-Host "Deep Agents UI:     http://$ListenAddress`:$UiPort"
 Write-Host "Assistant ID:       alert_tracing"
+Write-Host "Scenario:           $Scenario"
 Write-Host "Logs:               $runPath"
 
 if (-not $NoBrowser) {
-    Start-Process "http://127.0.0.1:$UiPort"
+    Start-Process "http://$ListenAddress`:$UiPort"
 }

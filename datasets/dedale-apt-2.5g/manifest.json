@@ -1,0 +1,76 @@
+{
+  "contract_version": "invst-deployable-dataset.v1",
+  "scenario_id": "dedale-apt-2.5g",
+  "title": "DEDALE APT Scenario — seven-file profile",
+  "doi": "10.57745/Y5JLDG",
+  "license": "CC-BY-4.0",
+  "dataset_page": "https://entrepot.recherche.data.gouv.fr/dataset.xhtml?persistentId=doi%3A10.57745%2FY5JLDG",
+  "storage": {
+    "raw_compressed_bytes": 2694422441,
+    "generated_partition_bytes_observed": 7350947875,
+    "generated_rows_observed": 36787535,
+    "generated_partitions_observed": 57021
+  },
+  "partition_contract": {
+    "format": "gzip-jsonl",
+    "keys": ["source", "date", "host"]
+  },
+  "files": [
+    {
+      "datafile_id": 717873,
+      "name": "cicflowmeter_orange_servers.zip",
+      "bytes": 1823763749,
+      "md5": "2b3a308544666179dbc73704e540c96c",
+      "source": "cicflowmeter_orange_servers"
+    },
+    {
+      "datafile_id": 717876,
+      "name": "zeek_orange_dmz.zip",
+      "bytes": 415796741,
+      "md5": "c9eeda34bb1a1591fe1874718bdc192f",
+      "source": "zeek_orange_dmz"
+    },
+    {
+      "datafile_id": 717872,
+      "name": "cicflowmeter_orange_dmz.zip",
+      "bytes": 279861801,
+      "md5": "1dcf7d161f595c0d11c186d7255a5e75",
+      "source": "cicflowmeter_orange_dmz"
+    },
+    {
+      "datafile_id": 717890,
+      "name": "system_logs_syslog.zip",
+      "bytes": 125537856,
+      "md5": "8223168b7cf857c40a2f0d84a1eab885",
+      "source": "system_logs_syslog"
+    },
+    {
+      "datafile_id": 717879,
+      "name": "suricata_alerts.zip",
+      "bytes": 24596811,
+      "md5": "3e824b0967e2e397eac04c8c253db842",
+      "source": "suricata_alerts"
+    },
+    {
+      "datafile_id": 717880,
+      "name": "userbehaviour_logs.zip",
+      "bytes": 22196076,
+      "md5": "25c891442f693c4f525f930d17fedb4a",
+      "source": "userbehaviour_logs"
+    },
+    {
+      "datafile_id": 717882,
+      "name": "system_logs_labels.zip",
+      "bytes": 2669407,
+      "md5": "455d0a7042531eff74285006f97822e4",
+      "source": "system_logs_labels"
+    }
+  ],
+  "deployment": {
+    "prepare_windows": ".\\scripts\\setup-demo-dataset.ps1 -Scenario dedale-apt-2.5g",
+    "prepare_portable": "uv run python scripts/prepare_dedale_dataset.py --action all",
+    "start_windows": ".\\scripts\\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g",
+    "local_data_root": ".demo/datasets/dedale-apt-2.5g",
+    "raw_data_committed_to_git": false
+  }
+}

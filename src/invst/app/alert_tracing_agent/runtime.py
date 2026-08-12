@@ -1,6 +1,6 @@
 """Runtime state, bounded audit and ephemeral raw-data bridge."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Protocol
@@ -8,6 +8,7 @@ from uuid import UUID
 
 from invst.application.ids import canonical_digest, new_uuid7
 from invst.contracts.enums import SopPhase
+from invst.contracts.skills import RuntimeTaskEnvelope
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,16 @@ class CanonicalAgentState:
 
 class CanonicalStateProvider(Protocol):
     def load(self, case_id: UUID) -> CanonicalAgentState: ...
+
+
+class HostFinalizationRequested(RuntimeError):
+    """Raised when the Gateway has already produced a terminal activation directive."""
+
+
+class RuntimeEnvelopeBuilder(Protocol):
+    def build(
+        self, state: CanonicalAgentState, context: "ActivationRuntimeContext"
+    ) -> RuntimeTaskEnvelope: ...
 
 
 @dataclass(slots=True)
@@ -39,6 +50,10 @@ class ActivationRuntimeContext:
     stop_disposition: str | None = None
     stop_reason: str | None = None
     finalization_phase: SopPhase | None = None
+    envelope_builder: RuntimeEnvelopeBuilder | None = None
+    input_tokens_used: int = 0
+    output_tokens_used: int = 0
+    current_model_invocation_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,13 +126,35 @@ class ModelInvocationAudit:
 
 
 class ModelAuditSink:
-    def __init__(self) -> None:
+    def __init__(
+        self, writer: Callable[[Mapping[str, Any]], None] | None = None
+    ) -> None:
         self._records: list[ModelInvocationAudit] = []
         self._lock = RLock()
+        self._writer = writer
 
     def append(self, record: ModelInvocationAudit) -> None:
         with self._lock:
             self._records.append(record)
+        if self._writer is not None:
+            self._writer(
+                {
+                    "invocation_id": record.invocation_id,
+                    "case_id": record.case_id,
+                    "activation_id": record.activation_id,
+                    "phase": record.phase.value,
+                    "state_version": record.state_version,
+                    "model_provider": record.model_provider,
+                    "model_id": record.model_id,
+                    "prompt_bundle_version": record.prompt_bundle_version,
+                    "prompt_digest": record.prompt_digest,
+                    "input_digest": record.input_digest,
+                    "output_digest": record.output_digest,
+                    "input_tokens": record.input_tokens,
+                    "output_tokens": record.output_tokens,
+                    "latency_ms": record.latency_ms,
+                }
+            )
 
     def records(self) -> tuple[ModelInvocationAudit, ...]:
         with self._lock:

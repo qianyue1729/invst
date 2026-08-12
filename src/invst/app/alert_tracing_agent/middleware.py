@@ -19,6 +19,7 @@ from langgraph.types import Command
 from invst.app.alert_tracing_agent.runtime import (
     ActivationRuntimeContext,
     EphemeralRawCache,
+    HostFinalizationRequested,
     ModelAuditSink,
     ModelInvocationAudit,
 )
@@ -34,6 +35,20 @@ class ModelInvocationForbidden(RuntimeError):
 
 class ActivationBudgetExhausted(RuntimeError):
     pass
+
+
+def _message_token_usage(messages: list[Any]) -> tuple[int, int]:
+    """Read provider-neutral LangChain usage metadata without estimating tokens."""
+
+    input_tokens = 0
+    output_tokens = 0
+    for message in messages:
+        usage = getattr(message, "usage_metadata", None) or {}
+        response_metadata = getattr(message, "response_metadata", None) or {}
+        legacy = response_metadata.get("token_usage", {})
+        input_tokens += int(usage.get("input_tokens", legacy.get("prompt_tokens", 0)) or 0)
+        output_tokens += int(usage.get("output_tokens", legacy.get("completion_tokens", 0)) or 0)
+    return input_tokens, output_tokens
 
 
 class GatewayOnlyToolFirewallMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any]):
@@ -68,7 +83,9 @@ class StateConstraintMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, A
         if context.stop_requested:
             context.current_state = current
             context.expected_state_version = current.state_version
-            return handler(request.override(tools=[]))
+            raise HostFinalizationRequested(
+                f"Gateway requested {context.stop_disposition}: {context.stop_reason}"
+            )
         if current.phase in {SopPhase.QUERYING, SopPhase.VERIFYING, SopPhase.TERMINAL}:
             raise ModelInvocationForbidden(f"model cannot run in {current.phase.value}")
         available: dict[str, BaseTool | dict[str, Any]] = {}
@@ -101,23 +118,12 @@ class PhaseContractMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any
     ) -> ModelResponse[Any]:
         context = _runtime_context(request)
         state = context.current_state or context.state_provider.load(context.case_id)
-        envelope = json.dumps(
-            {
-                "message_type": "runtime_task_envelope.v1",
-                "case_id": str(state.case_id),
-                "activation_id": str(state.activation_id),
-                "canonical_phase": state.phase.value,
-                "state_version": state.state_version,
-                "commit_id": str(state.commit_id),
-                "allowed_tools": sorted(state.allowed_tool_names),
-                "activation_budget": {
-                    "model_steps_remaining": context.model_steps_remaining,
-                    "tool_calls_remaining": context.tool_calls_remaining,
-                    "wall_time_ms_remaining": context.wall_time_ms_remaining,
-                },
-            },
-            sort_keys=True,
-            separators=(",", ":"),
+        if context.envelope_builder is None:
+            raise RuntimeError("activation has no typed RuntimeTaskEnvelope builder")
+        envelope_model = context.envelope_builder.build(state, context)
+        envelope = envelope_model.model_dump_json(exclude_none=True)
+        envelope_message = HumanMessage(
+            content="TRUSTED HOST RUNTIME ENVELOPE\n" + envelope
         )
         prompt_phase = context.finalization_phase or state.phase
         prompt = self._prompts.system_prompt(prompt_phase, envelope)
@@ -128,7 +134,12 @@ class PhaseContractMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any
                 "No more tools are visible. Return ActivationFinal.v1 now. Do not add facts, "
                 "retry work, or reinterpret the canonical result."
             )
-        return handler(request.override(system_message=SystemMessage(content=prompt)))
+        return handler(
+            request.override(
+                system_message=SystemMessage(content=prompt),
+                messages=[*request.messages, envelope_message],
+            )
+        )
 
 
 class EphemeralRawBridgeMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any]):
@@ -188,15 +199,20 @@ class AuditMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any]):
     ) -> ModelResponse[Any]:
         context = _runtime_context(request)
         state = context.current_state or context.state_provider.load(context.case_id)
+        invocation_id = new_uuid7()
+        context.current_model_invocation_id = invocation_id
         started = time.perf_counter_ns()
         response = handler(request)
         latency_ms = max(1, (time.perf_counter_ns() - started) // 1_000_000)
         system_content = request.system_message.content if request.system_message else ""
         input_shape = [(message.type, len(str(message.content))) for message in request.messages]
         output_shape = [(message.type, len(str(message.content))) for message in response.result]
+        input_tokens, output_tokens = _message_token_usage(response.result)
+        context.input_tokens_used += input_tokens
+        context.output_tokens_used += output_tokens
         self._sink.append(
             ModelInvocationAudit(
-                invocation_id=new_uuid7(),
+                invocation_id=invocation_id,
                 case_id=state.case_id,
                 activation_id=state.activation_id,
                 phase=state.phase,
@@ -207,8 +223,8 @@ class AuditMiddleware(AgentMiddleware[Any, ActivationRuntimeContext, Any]):
                 prompt_digest=canonical_digest(system_content),
                 input_digest=canonical_digest(input_shape),
                 output_digest=canonical_digest(output_shape),
-                input_tokens=0,
-                output_tokens=0,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
                 latency_ms=latency_ms,
             )
         )

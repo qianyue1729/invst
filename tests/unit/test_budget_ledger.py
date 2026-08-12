@@ -41,14 +41,9 @@ def test_idempotency_keys_cannot_change_meaning() -> None:
         account.settle("reserve:1", 1, "settle:1")
 
 
-def test_postgres_ledger_is_transactional_when_configured() -> None:
-    import os
-
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    apply_migrations(dsn)
-    ledger = PostgresBudgetLedger(dsn)
+def test_postgres_ledger_is_transactional_when_configured(postgres_dsn: str) -> None:
+    apply_migrations(postgres_dsn)
+    ledger = PostgresBudgetLedger(postgres_dsn)
     account_id = ledger.create_account(
         scope_type="CASE",
         scope_ref=new_uuid7(),

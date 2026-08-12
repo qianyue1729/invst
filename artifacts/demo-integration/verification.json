@@ -1,6 +1,6 @@
 {
-  "contract_version": "deep-agents-demo-verification.v4",
-  "verified_at": "2026-08-11T15:31:00+08:00",
+  "contract_version": "deep-agents-demo-verification.v6",
+  "verified_at": "2026-08-11T17:55:15+08:00",
   "backend": {
     "graph_id": "alert_tracing",
     "deployment_url": "http://127.0.0.1:2024",
@@ -66,6 +66,49 @@
     "evidence_layer_separation": "PASS",
     "scope": "PUBLIC_ATTACK_RANGE_SIMULATION_ONLY"
   },
+  "ui_observability": {
+    "outer_graph_nodes": [
+      "start_investigation",
+      "run_activation",
+      "run_worker",
+      "finalize_report"
+    ],
+    "stream_update_sequence": [
+      "CASE_STARTED",
+      "ACTIVATION_YIELDED",
+      "RECEIPT_STORED",
+      "ACTIVATION_YIELDED",
+      "RECEIPT_STORED",
+      "ACTIVATION_TERMINAL",
+      "REPORT_READY"
+    ],
+    "offline_browser_thread_id": "019feffc-eef6-78b1-98c6-5dbf3a58df53",
+    "task_id": "019feffc-f583-7f0b-afd0-7e6f4ee74332",
+    "case_id": "019feffc-f583-78ee-99cf-bc7272ac9fb0",
+    "receipt_ids": [
+      "019feffc-f776-79ed-8d80-9166c0e5967d",
+      "019feffc-fa32-75fc-97db-9d9e05574a63"
+    ],
+    "browser_pre_terminal_progress": "PASS",
+    "browser_all_tasks_completed": "PASS",
+    "browser_state_files": 4,
+    "case_scoped_worker_claim": "PASS",
+    "api_responsive_during_model_activation": "PASS",
+    "deepseek_reasoning_content_internal_roundtrip": "PASS",
+    "reasoning_content_exposed_to_ui": false,
+    "retryable_provider_5xx_to_wakeup": "PASS"
+  },
+  "production_path_convergence": {
+    "activation_scheduler_owns_wakeup_and_runner": "PASS",
+    "runtime_task_envelope_v1_validated_per_model_call": "PASS",
+    "gateway_handler_coverage_fail_closed": "PASS",
+    "phase_authority_consistency": "PASS",
+    "provider_token_usage_persisted": "PASS",
+    "query_budget_reserve_and_settle": "PASS",
+    "raw_ingest_journal_receipt_linked": "PASS",
+    "raw_fragment_access_audit": "PASS",
+    "ed25519_human_release_approval": "IMPLEMENTED_PENDING_REAL_SIGNATURE"
+  },
   "security_boundary": {
     "allowed_tools": "EXACT_PHASE_SCOPED_GATEWAY_PROJECTION",
     "external_data_execution": "READ_ONLY_QUERY_WORKER_ONLY",
@@ -78,7 +121,7 @@
     "production_data": "NOT_CONNECTED"
   },
   "regression": {
-    "pytest": "140 passed",
+    "pytest": "162 passed with PostgreSQL 17",
     "ruff": "PASS",
     "basedpyright": "PASS",
     "schema_check": "PASS",

@@ -1,9 +1,7 @@
 """Projection replay is idempotent and advances a contiguous watermark."""
 
-import os
 
 import psycopg
-import pytest
 
 from invst.adapters.postgres import PostgresCanonicalRepository, apply_migrations
 from invst.contracts.projection import CanonicalGraphSnapshot
@@ -41,11 +39,8 @@ def test_replaying_same_commit_does_not_duplicate_graph(system) -> None:
     assert worker.run_next() is None
 
 
-def test_postgres_projection_worker_when_configured() -> None:
-    dsn = os.getenv("INVST_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("INVST_TEST_POSTGRES_DSN is not configured")
-    with psycopg.connect(dsn, autocommit=True) as connection:
+def test_postgres_projection_worker_when_configured(postgres_dsn: str) -> None:
+    with psycopg.connect(postgres_dsn, autocommit=True) as connection:
         for schema in (
             "invst_governance",
             "invst_projection",
@@ -56,8 +51,8 @@ def test_postgres_projection_worker_when_configured() -> None:
             "invst_core",
         ):
             connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    apply_migrations(dsn)
-    system = create_test_system(PostgresCanonicalRepository(dsn))
+    apply_migrations(postgres_dsn)
+    system = create_test_system(PostgresCanonicalRepository(postgres_dsn))
     started = completed_system(system)
     projection = InMemoryNeo4jProjection()
 

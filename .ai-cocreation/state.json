@@ -3,9 +3,9 @@
   "project_id": "第三方告警溯源产品",
   "title": "第三方告警溯源产品",
   "objective": "为安全分析师提供基于第三方告警和可用安全数据的可核验证据溯源，定位攻击入口或给出可解释的未决与阻塞结果",
-  "phase": "build_ready",
+  "phase": "spec_ready",
   "created_at": "2026-08-10T03:02:20Z",
-  "updated_at": "2026-08-10T08:12:44Z",
+  "updated_at": "2026-08-12T08:46:23Z",
   "decision_index": {
     "D-001": {
       "revision": 1,
@@ -518,6 +518,30 @@
       "updated_at": "2026-08-10T07:59:47Z",
       "artifact": "impl",
       "domain": "persistence"
+    },
+    "D-059": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "前端列出结构化开源数据集告警；用户显式启动独立评测运行；真实模型在 AlertTracing allowed_actions 内现场规划、审阅证据与选链，确定性系统执行查询、准入、预算、提交与验链；UI 只流式展示该次运行产生的规范事件，不播放预设完成结果。普通自由文本不启动调查，已选案件只允许只读追问。",
+      "updated_at": "2026-08-12T08:30:41Z",
+      "artifact": "spec",
+      "domain": "interface"
+    },
+    "D-060": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "Provider 告警目录 -> 用户选择真实结构化告警 -> 真实模型依据当前规范树图提出平台无关 Intent -> 确定性编译后由 Provider 在该告警授权范围内查询 -> 新 Receipt 驱动下一次模型决策 -> ConclusionVerifier 等确定性系统允许后形成结论。固定数据集不固定轮次、前沿、路径或答案。",
+      "updated_at": "2026-08-12T08:45:26Z",
+      "artifact": "spec",
+      "domain": "outcome"
+    },
+    "D-061": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "Provider 基线分为只读告警目录与只读证据查询面；前端仅经后端 Workbench 读取目录和运行状态，不能直连 Provider；AlertTracing 模型只提交平台无关 Intent；确定性编译器生成冻结 QueryPlan，只有 QueryWorker 调用 Provider；隐藏真值位于独立运行后评分面，对模型、Gateway 和查询编译不可达。",
+      "updated_at": "2026-08-12T08:46:23Z",
+      "artifact": "design",
+      "domain": "authority"
     }
   },
   "open_questions": [],
@@ -527,50 +551,53 @@
     "spec": {
       "artifact": "spec",
       "status": "converged",
-      "revision": 3,
-      "timestamp": "2026-08-10T07:39:30Z",
-      "summary": "SPEC v0.3 已按用户授权自动收敛：加入 Main Agent 异步委派、可恢复 Agent-owned loop、状态约束和自治策略验收。",
+      "revision": 5,
+      "timestamp": "2026-08-12T08:46:06Z",
+      "summary": "SPEC v0.4 已由用户确认：Provider 告警目录启动独立 Case，真实模型依据规范树图提出 Intent，Provider 在授权范围执行，新 Receipt 驱动下一决策，直到确定性系统允许结论；固定数据集不固定调查答案。",
       "path": "specs/SPEC.md",
-      "version": "0.3",
-      "sha256": "e99bb3c4d09c52c271762130f169459b6127e32082cd21b23d3642b043fdd88a",
+      "version": "0.4",
+      "sha256": "ffa1927d6ae4929f5312b832d45e9fa7bccdd0f7e6331083c251e6dd887d336d",
       "map_format": "mermaid-mindmap",
       "document_status": "approved-for-design"
     },
     "design": {
       "artifact": "design",
-      "status": "converged",
-      "revision": 4,
-      "timestamp": "2026-08-10T08:10:43Z",
-      "summary": "DESIGN v0.3 收敛图与正文完成机械一致性修正，架构与决策未改变，重新校验通过。",
+      "status": "reopened",
+      "revision": 5,
+      "timestamp": "2026-08-12T08:30:41Z",
+      "summary": "Upstream spec was reopened",
       "path": "specs/DESIGN.md",
       "version": "0.3",
       "sha256": "76f93e9dbd6f59934a8420cdd9f854d9c8dcc9e991a06829ed355c019ddfc4b7",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-implementation"
+      "document_status": "approved-for-implementation",
+      "reopened_by": "spec"
     },
     "impl": {
       "artifact": "impl",
-      "status": "converged",
-      "revision": 6,
-      "timestamp": "2026-08-10T08:12:44Z",
-      "summary": "IMPL v0.3 最终对账：人工审核以 activation wrapper 边界 Interrupt 承载，内部 Deep Agent loop 仍不逐步 Checkpoint；重新校验通过。",
+      "status": "reopened",
+      "revision": 7,
+      "timestamp": "2026-08-12T08:30:41Z",
+      "summary": "Upstream spec was reopened",
       "path": "specs/IMPL.md",
       "version": "0.3",
       "sha256": "a6481240adca99fe3875f43461fa1774516c234a65df5f665a6ec5aceafb4165",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-tasking"
+      "document_status": "approved-for-tasking",
+      "reopened_by": "spec"
     },
     "tasks": {
       "artifact": "tasks",
-      "status": "converged",
-      "revision": 6,
-      "timestamp": "2026-08-10T08:12:44Z",
-      "summary": "TASKS v0.2 最终对账：候选审核切片加入边界 Interrupt 与审批 Wakeup 恢复；重新校验通过。",
+      "status": "reopened",
+      "revision": 8,
+      "timestamp": "2026-08-12T08:30:41Z",
+      "summary": "Upstream spec was reopened",
       "path": "specs/TASKS.md",
-      "version": "0.2",
-      "sha256": "25a06a145cc724d7cf7b85d8391ec4e1886fbbb67316af7b9a2c56a41083c269",
+      "version": "0.3",
+      "sha256": "7ebd2e8ad7868ef217e65d0a59690a4b4d439f0dbda41755bc1b06613f1b0e19",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-build"
+      "document_status": "approved-for-build",
+      "reopened_by": "spec"
     }
   },
   "last_checkpoint": null

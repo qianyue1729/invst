@@ -62,4 +62,3 @@ def compare_intents(
     elif child_max_results < parent_max_results:
         narrowed.add(IntentDimension.RESULT_SCALE)
     return IntentComparison(not widened and bool(narrowed), frozenset(narrowed), frozenset(widened))
-

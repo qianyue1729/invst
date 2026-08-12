@@ -6,6 +6,13 @@ from invst.contracts.persistence.agent import (
     SopDecision,
     WakeupEvent,
 )
+from invst.contracts.persistence.investigation import (
+    CompletedInvestigationRound,
+    InvestigationBranch,
+    InvestigationGap,
+    InvestigationHypothesis,
+    InvestigationTreeDocument,
+)
 from invst.contracts.persistence.state import (
     CaseState,
     QueryActionStateSnapshot,
@@ -17,6 +24,11 @@ __all__ = [
     "AgentActivation",
     "AgentDispatch",
     "CaseState",
+    "CompletedInvestigationRound",
+    "InvestigationBranch",
+    "InvestigationGap",
+    "InvestigationHypothesis",
+    "InvestigationTreeDocument",
     "QueryActionStateSnapshot",
     "QueryAttemptStateSnapshot",
     "RoundStateSnapshot",

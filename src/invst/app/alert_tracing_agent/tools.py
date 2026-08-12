@@ -1,6 +1,6 @@
 """Dynamic Gateway Tool registry with server-side state revalidation."""
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal
@@ -9,7 +9,6 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import Field
 
 from invst.app.alert_tracing_agent.runtime import ActivationRuntimeContext
-from invst.application.ids import canonical_digest
 from invst.contracts.base import ContractModel, NonEmptyStr, OpaqueRef
 from invst.contracts.skills import (
     CapabilityAdaptationOutput,
@@ -25,6 +24,12 @@ class StaleAgentState(RuntimeError):
 
 
 class GatewayToolDenied(PermissionError):
+    pass
+
+
+class GatewayHandlerCoverageError(RuntimeError):
+    """The Host did not wire every Gateway operation it declared reachable."""
+
     pass
 
 
@@ -91,8 +96,32 @@ class GatewayToolExecutor:
         self,
         handlers: Mapping[str, Callable[[dict[str, Any], ActivationRuntimeContext], Any]]
         | None = None,
+        *,
+        required_tools: Iterable[GatewayToolName | str] | None = None,
+        validate_handlers: bool = True,
     ) -> None:
         self._handlers = dict(handlers or {})
+        required = {
+            item.value if isinstance(item, GatewayToolName) else str(item)
+            for item in (required_tools if required_tools is not None else TOOL_ARGUMENTS)
+        }
+        unknown = set(self._handlers) - {item.value for item in TOOL_ARGUMENTS}
+        missing = required - self._handlers.keys()
+        if validate_handlers and (missing or unknown):
+            details: list[str] = []
+            if missing:
+                details.append(f"missing={sorted(missing)}")
+            if unknown:
+                details.append(f"unknown={sorted(unknown)}")
+            raise GatewayHandlerCoverageError(
+                "Gateway handler coverage is incomplete: " + ", ".join(details)
+            )
+
+    @classmethod
+    def schema_only(cls) -> "GatewayToolExecutor":
+        """Build Tool schemas for inspection without creating an executable Host."""
+
+        return cls(validate_handlers=False)
 
     def execute(self, tool_name: str, payload: dict[str, Any]) -> Any:
         context = CURRENT_TOOL_CONTEXT.get()
@@ -110,15 +139,10 @@ class GatewayToolExecutor:
         context.current_state = current
         handler = self._handlers.get(tool_name)
         if handler is None:
-            result: Any = {
-                "tool": tool_name,
-                "accepted": True,
-                "state_version": current.state_version,
-                "phase": current.phase.value,
-                "payload_digest": canonical_digest(payload),
-            }
-        else:
-            result = handler(payload, context)
+            raise GatewayHandlerCoverageError(
+                f"Gateway handler is missing at execution time: {tool_name}"
+            )
+        result: Any = handler(payload, context)
         if isinstance(result, Mapping):
             directive = str(result.get("activation_directive", ""))
             if directive in {"YIELD", "TERMINAL", "SUPERSEDED"}:

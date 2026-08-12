@@ -8,7 +8,7 @@ from typing import Any, Final
 from invst.application.ids import canonical_digest
 from invst.contracts.export import SNAPSHOT_DIRECTORY
 from invst.prompts.bundle import PromptBundle
-from invst.release.verify_gates import EVIDENCE_ROOT, HUMAN_GATES, run_all
+from invst.release.verify_gates import EVIDENCE_ROOT, run_all
 
 ROOT: Final = Path(__file__).resolve().parents[3]
 
@@ -49,14 +49,13 @@ def build() -> Path:
                     "core": bundle.core_policy,
                     "sop": bundle.sop,
                     "phases": {
-                        phase.value: value
-                        for phase, value in bundle.phase_contracts.items()
+                        phase.value: value for phase, value in bundle.phase_contracts.items()
                     },
                 }
             ),
             "phase_names": sorted(phase.value for phase in bundle.phase_contracts),
         },
-        "human-gates.json": [{"name": name, "status": "PENDING"} for name in HUMAN_GATES],
+        "human-gates.json": report["human_gates"],
         "gate-report-copy.json": report,
     }
     manifest_entries: list[dict[str, str]] = []
@@ -67,7 +66,7 @@ def build() -> Path:
         manifest_entries.append({"file": filename, "sha256": canonical_digest(text)})
     manifest = {
         "contract_version": "release-evidence-manifest.v1",
-        "release_eligible": False,
+        "release_eligible": report["release_eligible"],
         "files": sorted(manifest_entries, key=lambda item: item["file"]),
     }
     manifest["manifest_digest"] = canonical_digest(manifest)
