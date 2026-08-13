@@ -7,7 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from invst.demo.dedale import (
     DEDALE_DATASET_PAGE,
@@ -18,6 +18,9 @@ from invst.demo.dedale import (
     load_partition_manifest,
     verify_dedale_archives,
 )
+
+if TYPE_CHECKING:
+    from invst.providers.dedale import DedaleProviderSettings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SCENARIO_ID = "agentcyberrange-range6"
@@ -234,6 +237,17 @@ class PublicDatasetProjection:
             ),
             "/investigation/evidence-graph.json": json.dumps(graph, ensure_ascii=False, indent=2),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class DedalePostRunTruth:
+    """Scoring-only DEDALE material, never carried by the runtime projection."""
+
+    observations: tuple[dict[str, Any], ...]
+    nodes: tuple[dict[str, Any], ...]
+    edges: tuple[dict[str, Any], ...]
+    evidence_rounds: tuple[dict[str, Any], ...]
+    conclusion: dict[str, Any]
 
 
 def _scenario_id() -> str:
@@ -1872,10 +1886,33 @@ def _dedale_conclusion() -> dict[str, Any]:
     }
 
 
-def _load_dedale_dataset(root: Path | None = None) -> PublicDatasetProjection:
+def load_dedale_post_run_truth() -> DedalePostRunTruth:
+    """Load hidden scoring truth through an explicit post-run-only entry point."""
+
+    return DedalePostRunTruth(
+        observations=_dedale_hidden_evaluation_observations(),
+        nodes=_dedale_nodes(),
+        edges=_dedale_edges(),
+        evidence_rounds=_dedale_evidence_rounds(),
+        conclusion=_dedale_conclusion(),
+    )
+
+
+def _load_dedale_dataset(
+    root: Path | None = None,
+    *,
+    provider_settings: "DedaleProviderSettings | None" = None,
+) -> PublicDatasetProjection:
+    from invst.providers.dedale import DedaleProvider, DedaleProviderSettings
+
     source_root = root or dataset_root(DEDALE_SCENARIO_ID)
     verified = verify_dedale_archives(source_root)
     manifest = load_partition_manifest(source_root)
+    settings = provider_settings or DedaleProviderSettings()
+    provider = DedaleProvider(source_root, settings=settings)
+    catalog = provider.read_catalog()
+    descriptor = catalog.alerts[0]
+    claim = descriptor.external_claim
     provenance = {
         "id": DEDALE_SCENARIO_ID,
         "title": "DEDALE APT Scenario (seven-source 2.51 GiB profile)",
@@ -1886,9 +1923,9 @@ def _load_dedale_dataset(root: Path | None = None) -> PublicDatasetProjection:
         "upstream_dataset_id": DEDALE_DOI,
         "environment": "four-week multi-host enterprise APT emulation",
         "investigation_question": (
-            "Investigate the DEDALE multi-host alert across network flows, IDS, user behavior, "
-            "Windows, and Linux records. Reconstruct direct evidence paths, report scan "
-            "performance, and distinguish temporal correlation from proven causality."
+            "Investigate the structured DEDALE security alert using only the authorized "
+            "read-only Provider scope. Report direct observations and distinguish temporal "
+            "correlation from proven causality."
         ),
         "files": list(verified),
         "partition_manifest": str(source_root / "partitioned" / "manifest.json"),
@@ -1896,42 +1933,52 @@ def _load_dedale_dataset(root: Path | None = None) -> PublicDatasetProjection:
         "partition_count": manifest["partition_count"],
         "partition_rows": manifest["rows"],
         "partitioned_bytes": manifest["partitioned_bytes"],
-        "authorized_time_start": "2025-01-10T11:33:30Z",
-        "authorized_time_end": "2025-01-10T11:43:00Z",
+        "authorized_time_start": descriptor.allowed_time_range.start.isoformat(),
+        "authorized_time_end": descriptor.allowed_time_range.end.isoformat(),
+        "provider_baseline_ref": catalog.baseline.provider_baseline_ref,
+        "provider_baseline_digest": catalog.baseline.content_digest,
+        "provider_alert_descriptor_digest": descriptor.descriptor_digest,
     }
     alert = {
-        "ref": "alert:dedale-apt",
+        "ref": descriptor.alert_ref,
         "layer": "ExternalClaim",
-        "title": "DEDALE cross-host APT investigation and bounded pressure scan",
+        "title": claim.title,
+        "summary": claim.summary,
+        "timestamp": claim.occurred_at.isoformat() if claim.occurred_at else None,
         "upstream_reference": DEDALE_DOI,
-        "observed_test_reference": "bounded DEDALE multi-host investigation scope",
-        "source": {"dataset": DEDALE_SCENARIO_ID, "doi": DEDALE_DOI},
+        "source": {
+            "dataset": DEDALE_SCENARIO_ID,
+            "doi": DEDALE_DOI,
+            "provider_baseline_ref": catalog.baseline.provider_baseline_ref,
+            "descriptor_digest": descriptor.descriptor_digest,
+        },
+        "attributes": claim.attributes,
+        "initial_entities": [
+            item.model_dump(mode="json") for item in descriptor.initial_entities
+        ],
     }
     limitations = (
         "This scenario reads local source/date/host gzip-JSONL partitions and never mutates "
         "DEDALE data.",
-        "The default 256 MiB compressed-byte cap bounds each field query; set "
-        "INVST_DEDALE_SCAN_BYTES=0 to remove that cap without disabling predicates.",
-        "Ground-truth labels seed deterministic evaluation and are not exposed as a causal oracle.",
-        "The endpoint rows in this seven-file profile come from DEDALE's label-selected event "
-        "archive; label fields are hidden, but this run does not measure unbiased full-log recall.",
+        "Every query is bounded by the frozen plan and the deployed Provider byte and row caps.",
+        "Runtime catalog and query results contain no post-run scoring material.",
         "The seven-file profile omits the much larger Auditbeat, Winlogbeat, and Packetbeat "
         "archives.",
     )
     return PublicDatasetProjection(
         provenance,
         alert,
-        _dedale_hidden_evaluation_observations(),
-        _dedale_nodes(),
-        _dedale_edges(),
+        (),
+        (),
+        (),
         limitations,
-        _dedale_evidence_rounds(),
-        _dedale_conclusion(),
+        (),
+        {},
         {
-            "calls": 24,
-            "rows": 500_000_000,
-            "bytes": 34_359_738_368,
-            "cost_units": 4096,
+            "calls": settings.max_calls,
+            "rows": settings.max_rows,
+            "bytes": settings.max_bytes,
+            "cost_units": settings.max_cost_units,
         },
     )
 

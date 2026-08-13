@@ -66,6 +66,49 @@
       "source": "system_logs_labels"
     }
   ],
+  "provider_runtime": {
+    "provider_baseline_ref": "provider:dedale:v1",
+    "provider_id": "dedale-local",
+    "catalog_version": "dedale-alert-catalog-v1",
+    "query_contract_version": "dedale-field-query.v1",
+    "scope_semantics_version": "dedale-scope-v1",
+    "capability_ref": "dedale.search",
+    "read_only_declaration_ref": "capability:dedale.search:readonly",
+    "result_schema_ref": "schema:dedale-runtime-record-v1",
+    "alert_catalog": {
+      "source": "suricata_alerts",
+      "start": "2025-01-10T11:30:26Z",
+      "end": "2025-01-10T11:30:27Z",
+      "construction": "first matching physical non-label record"
+    },
+    "authorized_time_range": {
+      "start": "2025-01-10T11:30:00Z",
+      "end": "2025-01-10T11:45:00Z"
+    },
+    "public_source_aliases": {
+      "system_logs_labels": "system_endpoint_events"
+    },
+    "allowed_fields": [
+      "timestamp",
+      "host",
+      "ip",
+      "process",
+      "username",
+      "event_type",
+      "event_id",
+      "summary",
+      "source",
+      "details",
+      "layer"
+    ],
+    "hard_limits": {
+      "calls": 1,
+      "rows": 500000,
+      "bytes": 268435456,
+      "cost_units": 32,
+      "results": 100
+    }
+  },
   "deployment": {
     "prepare_windows": ".\\scripts\\setup-demo-dataset.ps1 -Scenario dedale-apt-2.5g",
     "prepare_portable": "uv run python scripts/prepare_dedale_dataset.py --action all",

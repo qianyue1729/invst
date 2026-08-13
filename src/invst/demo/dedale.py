@@ -121,6 +121,7 @@ class DedaleFieldQuery:
     exclude_observation_refs: tuple[str, ...] = ()
     max_results: int = 20
     max_compressed_bytes: int = 0
+    max_scanned_rows: int = 0
 
     def __post_init__(self) -> None:
         if not self.sources:
@@ -129,6 +130,8 @@ class DedaleFieldQuery:
             raise ValueError("DEDALE field query max_results must be >= 1")
         if self.max_compressed_bytes < 0:
             raise ValueError("DEDALE field query max_compressed_bytes must be >= 0")
+        if self.max_scanned_rows < 0:
+            raise ValueError("DEDALE field query max_scanned_rows must be >= 0")
 
 
 def _digest(path: Path, algorithm: str) -> str:
@@ -730,10 +733,49 @@ def load_partition_manifest(root: Path) -> dict[str, Any]:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("contract_version") != "dedale-partition-manifest.v1":
         raise DedaleDatasetError("unsupported DEDALE partition manifest")
+    if manifest.get("dataset_id") != DEDALE_SCENARIO_ID:
+        raise DedaleDatasetError("DEDALE partition manifest has the wrong dataset id")
+    if manifest.get("partition_format") != "gzip-jsonl":
+        raise DedaleDatasetError("DEDALE partition manifest is not gzip-JSONL")
+    if manifest.get("partition_keys") != ["source", "date", "host"]:
+        raise DedaleDatasetError("DEDALE partition manifest has unsupported partition keys")
     expected = {item.source for item in DEDALE_FILES}
     if set(manifest.get("rows_by_source", {})) != expected:
         raise DedaleDatasetError("DEDALE partition manifest does not cover all seven sources")
+    partitions = manifest.get("partitions")
+    if not isinstance(partitions, list) or any(
+        not isinstance(item, Mapping) for item in partitions
+    ):
+        raise DedaleDatasetError("DEDALE partition manifest has invalid partition entries")
     return manifest
+
+
+def _partition_path(root: Path, item: Mapping[str, Any]) -> Path:
+    """Resolve one manifest entry without permitting symlink or traversal escape."""
+
+    partition_root = (root / "partitioned").resolve()
+    relative = Path(str(item.get("path", "")))
+    if relative.is_absolute() or not relative.parts:
+        raise DedaleDatasetError("DEDALE partition path is outside the read-only root")
+    path = (partition_root / relative).resolve()
+    try:
+        path.relative_to(partition_root)
+    except ValueError as error:
+        raise DedaleDatasetError(
+            "DEDALE partition path escapes the read-only root"
+        ) from error
+    if path.suffixes[-2:] != [".jsonl", ".gz"]:
+        raise DedaleDatasetError("DEDALE partition path is not gzip-JSONL")
+    expected_prefix = (
+        f"source={item.get('source', '')}",
+        f"date={item.get('date', '')}",
+        f"host={item.get('host', '')}",
+    )
+    if relative.parts[:3] != expected_prefix:
+        raise DedaleDatasetError("DEDALE partition path metadata does not match its scope")
+    if not path.is_file():
+        raise DedaleDatasetError("DEDALE partition file is missing from the read-only root")
+    return path
 
 
 def scan_dedale_partitions(
@@ -776,7 +818,7 @@ def scan_dedale_partitions(
             and str(item["source"]) in scanned_sources
         ):
             break
-        path = root / "partitioned" / str(item["path"])
+        path = _partition_path(root, item)
         with gzip.open(path, "rb") as stream:
             for line in stream:
                 rows += 1
@@ -813,7 +855,18 @@ _GROUND_TRUTH_ONLY_KEYS = frozenset(
         "comments",
         "ground_truth",
         "ground_truth_class",
+        "expected_observation_ref",
+        "expected_observation_refs",
+        "expected_path",
+        "hidden_path",
+        "hidden_paths",
+        "ssh_answer",
+        "scp_answer",
     }
+)
+_GROUND_TRUTH_ONLY_KEY_TOKENS = frozenset(
+    "".join(character for character in key if character.isalnum())
+    for key in _GROUND_TRUTH_ONLY_KEYS
 )
 _IP_PATTERN = re.compile(r"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])")
 
@@ -955,7 +1008,15 @@ def _sanitize_ground_truth(value: Any) -> Any:
         return {
             str(key): _sanitize_ground_truth(nested)
             for key, nested in value.items()
-            if str(key).casefold() not in _GROUND_TRUTH_ONLY_KEYS
+            if not any(
+                token
+                in "".join(
+                    character.lower()
+                    for character in str(key)
+                    if character.isalnum()
+                )
+                for token in _GROUND_TRUTH_ONLY_KEY_TOKENS
+            )
         }
     if isinstance(value, list):
         return [_sanitize_ground_truth(item) for item in value]
@@ -968,11 +1029,10 @@ def _public_source(value: Any) -> dict[str, Any]:
         return {"source_locator_digest": hashlib.sha256(str(value).encode()).hexdigest()}
     if sanitized.get("source") != "system_logs_labels":
         return sanitized
-    member = str(sanitized.pop("archive_member", ""))
-    sanitized["source"] = "system_endpoint_events"
-    sanitized["archive_member_digest"] = hashlib.sha256(member.encode()).hexdigest()
-    sanitized["selection_labels_exposed"] = False
-    return sanitized
+    return {
+        "dataset": str(sanitized.get("dataset", DEDALE_SCENARIO_ID)),
+        "source": "system_endpoint_events",
+    }
 
 
 def _matching_values(
@@ -1085,18 +1145,21 @@ def query_dedale_partitions(
     matched_rows = 0
     started = time.perf_counter()
     truncated_by_bytes = False
+    truncated_by_rows = False
     for item in candidates:
         size = int(item["compressed_bytes"])
         if (
-            files
-            and query.max_compressed_bytes
+            query.max_compressed_bytes
             and compressed_bytes + size > query.max_compressed_bytes
         ):
             truncated_by_bytes = True
             break
-        path = root / "partitioned" / str(item["path"])
+        path = _partition_path(root, item)
         with gzip.open(path, "rb") as stream:
             for line in stream:
+                if query.max_scanned_rows and rows >= query.max_scanned_rows:
+                    truncated_by_rows = True
+                    break
                 rows += 1
                 uncompressed_bytes += len(line)
                 try:
@@ -1157,7 +1220,7 @@ def query_dedale_partitions(
                     break
         compressed_bytes += size
         files += 1
-        if len(records) >= query.max_results:
+        if len(records) >= query.max_results or truncated_by_rows:
             break
     elapsed = time.perf_counter() - started
     metrics = {
@@ -1179,7 +1242,10 @@ def query_dedale_partitions(
             compressed_bytes / 1024 / 1024 / elapsed if elapsed else 0.0, 3
         ),
         "scan_limit_bytes": query.max_compressed_bytes,
-        "truncated": truncated_by_bytes or len(records) >= query.max_results,
+        "truncated": (
+            truncated_by_bytes or truncated_by_rows or len(records) >= query.max_results
+        ),
+        "row_limit": query.max_scanned_rows,
         "filters": {
             "start": query.start,
             "end": query.end,

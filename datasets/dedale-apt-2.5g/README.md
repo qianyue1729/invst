@@ -1,12 +1,12 @@
-# DEDALE 可部署端到端调查数据集
+# DEDALE 可部署只读 Provider 数据集
 
-这个目录是 `dedale-apt-2.5g` 的可部署描述符。Git 仓库保存固定版本、下载地址标识、文件大小、
-MD5、转换契约和验收说明；2.51 GiB 原始 ZIP 与约 6.85 GiB 生成分区保存在 Git 忽略的
+该目录保存 `dedale-apt-2.5g` 的固定版本描述、下载对象校验值、分区契约和
+Provider 运行边界。2.51 GiB 原始 ZIP 与生成的 gzip-JSONL 分区位于 Git 忽略的
 `.demo/datasets/dedale-apt-2.5g`，不会进入提交历史。
 
 ## 准备数据
 
-Windows 一键准备：
+Windows：
 
 ```powershell
 .\scripts\setup-demo-dataset.ps1 -Scenario dedale-apt-2.5g
@@ -19,38 +19,26 @@ uv sync --frozen
 uv run python scripts/prepare_dedale_dataset.py --action all
 ```
 
-准备过程会执行：断点续传 → 固定文件大小/MD5 校验 → SHA-256 留档 → ZIP 流式解析 →
-`source/date/host` gzip-JSONL 分区 → manifest 校验。若有可信镜像，可设置
-`INVST_DEDALE_MIRROR_ROOT`；镜像对象仍必须匹配固定大小和 MD5。
+准备流程会执行断点续传、固定大小/MD5 校验、SHA-256 留档、ZIP 流式解析，并生成
+按 `source/date/host` 组织的 gzip-JSONL 分区。建议至少预留 12 GiB 可用空间。
 
-建议至少预留 12 GiB 可用磁盘空间，以容纳原始文件、生成分区和转换期间的临时空间。
+## Provider 边界
 
-## 启动端到端调查
+- 告警目录从 `suricata_alerts` 的真实非标签记录构造结构化告警。
+- 告警不包含预期调查路径、SSH/SCP 答案、预期或排除的 observation ref。
+- 查询入口只接受共享 `FrozenProviderQueryPlan`，并复核 baseline、告警、descriptor、
+  scope digest、capability、Schema、只读证明、时间窗、实体、数据源、字段和预算。
+- Provider 继续直接读取本地 gzip-JSONL 分区，不读取 curated evidence rounds 或结论。
+- 物理来源 `system_logs_labels` 在运行结果中只显示为
+  `system_endpoint_events`；标签字段、类别成员名和物理行号均不会返回。
+- 运行时投影不携带 observations、预置图、evidence rounds 或 conclusion。评分材料只能由
+  独立的 post-run 入口加载。
 
-```powershell
-$env:INVST_DEDALE_SCAN_BYTES = "67108864"
-.\scripts\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g
-```
+默认单次查询硬上限为 1 次调用、500,000 扫描行、256 MiB 压缩字节、32 cost units
+和 100 条结果。冻结计划可以进一步收紧这些边界，不能放宽。
 
-局域网测试：
+## 验证范围
 
-```powershell
-.\scripts\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g `
-  -ListenAddress 0.0.0.0 -BackendListenAddress 127.0.0.1
-```
-
-浏览器访问 `http://<运行机器局域网IP>:3000`。当前验收场景应产生 3 个真实字段查询 Receipt，
-并从物理分区记录形成：
-
-```text
-CLIENT1.breach.local -> ssh.exe -> 172.16.0.2 -> INTERNALSERVER -> scp
-```
-
-Provider 会按照时间、主机、IP、进程、用户名、事件类型和文本条件查询。在线结果不返回
-`fact:dedale:*` 预设证据，标签字段和类别文件名会在模型可见前剥离。
-
-## 评测边界
-
-七文件档中的 endpoint 事件来自 DEDALE 标签筛选事件包。它可以验证真实文件读取、字段查询、
-QueryAction、Receipt、证据绑定和结论验证，但不能替代完整 Winlogbeat/Auditbeat 原始语料上的
-无偏召回率评测。
+七文件 profile 可验证真实分区读取、字段查询、Receipt、证据绑定与无答案泄漏边界。
+其中 endpoint 文件来自 DEDALE 发布的筛选事件包，因此该 profile 不等同于完整
+Winlogbeat/Auditbeat 原始语料上的无偏召回率评测。
