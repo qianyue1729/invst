@@ -3,9 +3,9 @@
   "project_id": "第三方告警溯源产品",
   "title": "第三方告警溯源产品",
   "objective": "为安全分析师提供基于第三方告警和可用安全数据的可核验证据溯源，定位攻击入口或给出可解释的未决与阻塞结果",
-  "phase": "spec_ready",
+  "phase": "build_ready",
   "created_at": "2026-08-10T03:02:20Z",
-  "updated_at": "2026-08-12T08:46:23Z",
+  "updated_at": "2026-08-13T02:30:58Z",
   "decision_index": {
     "D-001": {
       "revision": 1,
@@ -542,6 +542,38 @@
       "updated_at": "2026-08-12T08:46:23Z",
       "artifact": "design",
       "domain": "authority"
+    },
+    "D-062": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "catalog、baseline、compiler input、冻结 QueryPlan 和 Provider query 参数禁止预置 evidence round、预置查询、预期或排除 observation_ref、隐藏路径与 offline fallback；EvaluationValidity 与 Case 终态正交，只有真实 provider-backed 模型调用且无 fallback、泄漏和配置漂移的 VALID 运行进入能力指标。",
+      "updated_at": "2026-08-13T02:21:43Z",
+      "artifact": "design",
+      "domain": "safety"
+    },
+    "I-008": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "在 contracts.autonomy 中唯一规范定义 ProviderAlertDescriptor、ProviderBaselineVersion、InvestigationIntent、IntentCompilationResult、FrozenProviderQueryPlan、EvaluationRun、CaseEvent、EvaluationValidity，并为八个模型生成独立 v1 JSON Schema snapshot。",
+      "updated_at": "2026-08-13T02:21:43Z",
+      "artifact": "impl",
+      "domain": "interfaces"
+    },
+    "I-009": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "所有模型 extra=forbid 且不可变；Provider query 参数与 Claim 扩展字段递归拒绝保留键；VALID 评测强制 provider-backed、有效模型调用大于零、无 fallback、无隐藏真值泄漏且配置摘要一致；CaseEvent 无任意 payload。",
+      "updated_at": "2026-08-13T02:21:43Z",
+      "artifact": "impl",
+      "domain": "security"
+    },
+    "I-010": {
+      "revision": 1,
+      "status": "confirmed",
+      "choice": "本提交只更新 DESIGN/IMPL/TASKS、共享 Pydantic 合同、snapshots 和验证；Provider、Agent runtime 与数据库业务逻辑延后到 Provider 入口、自主查询、CaseEvent 工作台和有效性 Gate 四个纵向切片。",
+      "updated_at": "2026-08-13T02:21:43Z",
+      "artifact": "impl",
+      "domain": "rollout"
     }
   },
   "open_questions": [],
@@ -562,42 +594,39 @@
     },
     "design": {
       "artifact": "design",
-      "status": "reopened",
-      "revision": 5,
-      "timestamp": "2026-08-12T08:30:41Z",
-      "summary": "Upstream spec was reopened",
+      "status": "converged",
+      "revision": 6,
+      "timestamp": "2026-08-13T02:25:37Z",
+      "summary": "DESIGN v0.4 已确认并收敛：Provider 固定数据不固定答案，provider-backed 禁止预置轮次、查询、observation_ref、隐藏路径和 offline fallback，Case 结果与 EvaluationValidity 正交。",
       "path": "specs/DESIGN.md",
-      "version": "0.3",
-      "sha256": "76f93e9dbd6f59934a8420cdd9f854d9c8dcc9e991a06829ed355c019ddfc4b7",
+      "version": "0.4",
+      "sha256": "49248332f0cc46561b6b2f2b9fac2b1b515ac66e8c968f3814b3f863afa1b237",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-implementation",
-      "reopened_by": "spec"
+      "document_status": "approved-for-implementation"
     },
     "impl": {
       "artifact": "impl",
-      "status": "reopened",
-      "revision": 7,
-      "timestamp": "2026-08-12T08:30:41Z",
-      "summary": "Upstream spec was reopened",
+      "status": "converged",
+      "revision": 9,
+      "timestamp": "2026-08-13T02:30:57Z",
+      "summary": "IMPL v0.4 最终对账：统一公共合同入口兼容既有 InvestigationIntent import，provider-backed 递归禁止项与 96 项合同测试通过。",
       "path": "specs/IMPL.md",
-      "version": "0.3",
-      "sha256": "a6481240adca99fe3875f43461fa1774516c234a65df5f665a6ec5aceafb4165",
+      "version": "0.4",
+      "sha256": "e02a2e05f33c96212cb4c05573c8bb5f7868299d21e81b9e39d683eee70a859b",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-tasking",
-      "reopened_by": "spec"
+      "document_status": "approved-for-tasking"
     },
     "tasks": {
       "artifact": "tasks",
-      "status": "reopened",
-      "revision": 8,
-      "timestamp": "2026-08-12T08:30:41Z",
-      "summary": "Upstream spec was reopened",
+      "status": "converged",
+      "revision": 10,
+      "timestamp": "2026-08-13T02:30:58Z",
+      "summary": "TASKS v0.4 最终对账：T-014 以 96 项合同测试、Schema、Ruff、BasedPyright 和三项文档 VALID 完成。",
       "path": "specs/TASKS.md",
-      "version": "0.3",
-      "sha256": "7ebd2e8ad7868ef217e65d0a59690a4b4d439f0dbda41755bc1b06613f1b0e19",
+      "version": "0.4",
+      "sha256": "7ae47f9622d1a84ee8a377b9d74b3362f5c530e45d37166cd5715f6d4080e7fe",
       "map_format": "mermaid-mindmap",
-      "document_status": "approved-for-build",
-      "reopened_by": "spec"
+      "document_status": "approved-for-build"
     }
   },
   "last_checkpoint": null

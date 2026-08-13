@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "EntityType": {
+      "enum": [
+        "HOST",
+        "ACCOUNT",
+        "IP",
+        "DOMAIN",
+        "URL",
+        "FILE",
+        "PROCESS",
+        "CLOUD_RESOURCE"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "IntentTimeSemantics": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Anchor Refs",
+          "type": "array"
+        },
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "IntentTimeSemantics",
+      "type": "object"
+    },
+    "NarrowingClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "narrowed_dimensions": {
+          "items": {
+            "enum": [
+              "TIME",
+              "ENTITIES",
+              "FIELDS",
+              "RESULT_SCALE"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Narrowed Dimensions",
+          "type": "array"
+        },
+        "unchanged_dimensions": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Unchanged Dimensions",
+          "type": "array"
+        }
+      },
+      "title": "NarrowingClaim",
+      "type": "object"
+    },
+    "TargetEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_value": {
+          "minLength": 1,
+          "title": "Canonical Value",
+          "type": "string"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/EntityType"
+        },
+        "source_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Source Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_type",
+        "canonical_value",
+        "source_ref"
+      ],
+      "title": "TargetEntity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "client_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Client Ref",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "investigation-intent.v1",
+      "default": "investigation-intent.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "expected_evidence_types": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Expected Evidence Types",
+      "type": "array"
+    },
+    "gap_ref": {
+      "format": "uuid",
+      "title": "Gap Ref",
+      "type": "string"
+    },
+    "narrowing_claim": {
+      "$ref": "#/$defs/NarrowingClaim"
+    },
+    "narrowing_parent_intent_ref": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Narrowing Parent Intent Ref"
+    },
+    "priority": {
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Priority",
+      "type": "integer"
+    },
+    "reason": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "relation_or_activity": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Relation Or Activity",
+      "type": "string"
+    },
+    "target_entities": {
+      "items": {
+        "$ref": "#/$defs/TargetEntity"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Target Entities",
+      "type": "array"
+    },
+    "time_semantics": {
+      "$ref": "#/$defs/IntentTimeSemantics"
+    }
+  },
+  "required": [
+    "client_ref",
+    "gap_ref",
+    "target_entities",
+    "relation_or_activity",
+    "time_semantics",
+    "expected_evidence_types",
+    "reason",
+    "priority",
+    "narrowing_claim"
+  ],
+  "title": "InvestigationIntent",
+  "type": "object"
+}

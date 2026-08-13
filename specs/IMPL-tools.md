@@ -1,15 +1,17 @@
 ---
 title: Tool 与接口实现合同
 artifact: IMPL-PACK
-version: "0.3"
+version: "0.4"
 status: approved-for-tasking
-date: 2026-08-10
+date: 2026-08-13
 parent: IMPL.md
 ---
 
 # IMPL Tools：Supervisor、State-aware Gateway 与四个后端 Plane
 
-本文定义 Tool 与内部接口的权限、输入输出、幂等、超时、失败和审计。Main Agent 只看到 Supervisor Tool；AlertTracing SubAgent 只看到当前 canonical phase 的 Gateway Tool 投影；Context、Orchestration、Execution 和 Governance 后端接口永不直接注入模型。
+本文定义 Tool 与内部接口的权限、输入输出、幂等、超时、失败和审计。Main Agent 只看到 Supervisor Tool；AlertTracing SubAgent 只看到当前 canonical phase 的 Gateway Tool 投影；Workbench、Provider、Context、Orchestration、Execution、Evaluation 和 Governance 后端接口永不直接注入模型。八个共享自主调查 payload 只引用 [IMPL.md](IMPL.md) 的 `contracts.autonomy`，不在本分册复制字段定义。
+
+provider-backed profile 的所有接口在反序列化阶段递归拒绝预置 evidence round/curated frontier、预置或预编译查询、预期/排除 observation_ref、隐藏路径/真值和 offline fallback。拒绝码为 `PROVIDER_CONTRACT_VIOLATION`，不得通过删除字段后继续运行。
 
 ## 1. 通用接口信封
 
@@ -87,9 +89,9 @@ Supervisor Facade 内部使用同部署 ASGI Agent Protocol/SDK，但不直接�
 
 ### SUP-01 `start_alert_tracing.v1`
 
-**模型参数**：告警外部引用、数据源实例引用、调查时间语义、初始实体引用和用户理由；deployment、actor 与授权范围由 Host 注入。
+**模型参数**：`provider_baseline_ref`、`alert_ref`、`alert_descriptor_digest` 和用户理由；deployment、actor 与授权范围由 Host 注入。模型/前端不能提交数据源实例、时间窗、初始实体或能力范围。
 
-**行为**：按 `(deployment_id, alert_source_instance_id, alert_external_ref)` 和请求幂等摘要创建或复用 Case、AgentDispatch、SubAgent thread 与初始 Wakeup；立即返回 `task_id`、`case_id` 和 `QUEUED|RUNNING`，不得同步等待调查。
+**行为**：Host 重新读取精确 `ProviderAlertDescriptor`，验证 baseline/status/digest 后从其构造 Case scope，并创建新的 EvaluationRun、Case、AgentDispatch、SubAgent thread 与初始 Wakeup。同一次显式启动由请求幂等键去重；“重新评测”必须使用新键并得到新 EvaluationRun/case。立即返回 `evaluation_run_id`、`task_id`、`case_id` 和 `QUEUED|RUNNING`，不得同步等待调查。
 
 **失败**：缺输入 `ACTION_LOCAL/INVALID_ALERT_INPUT`；未授权 `CASE_SCOPED/DISPATCH_DENIED`；持久化不一致 `SYSTEM_CONSISTENCY/DISPATCH_FAILED`。
 
@@ -106,6 +108,32 @@ Supervisor Facade 内部使用同部署 ASGI Agent Protocol/SDK，但不直接�
 **模型参数**：`task_id`。只有规范报告已冻结时返回正式报告对象；运行中返回 `ACTION_LOCAL/REPORT_NOT_READY`，阻塞或未决终态仍返回相应正式报告。Main Agent 不得借此读取原始记录或内部 evidence-review 片段。
 
 Supervisor Tool 集中不存在 update、cancel、approval、raw read 或内部 Gateway passthrough；对应 Tool 名称出现在模型请求中即启动/运行时自检失败。
+
+## 2A. Workbench Facade 与 Provider Plane：非模型接口
+
+### WB-01 `workbench.list_provider_alerts.v1`
+
+按固定 `provider_baseline_ref` 与有界 cursor 返回 `ProviderAlertDescriptor[]`。descriptor 来自 Provider catalog 且逐个通过共享 Schema；响应不包含 query、round、frontier、observation_ref、路径、结论或隐藏评分引用。前端不直连 Provider。
+
+### WB-02 `workbench.start_evaluation.v1`
+
+输入只含 baseline/alert/descriptor digest 与显式新运行幂等键，行为与 SUP-01 使用同一个 application use case；不得接收自由文本范围字段。provider-backed 模型配置缺失或 profile 允许 offline 时 fail closed，不创建“有效”运行。
+
+### WB-03 `workbench.list_case_events.v1`
+
+输入 EvaluationRun/case 与最后 `sequence` cursor；输出共享 `CaseEvent[]` 和 next cursor。只返回当前运行的脱敏规范引用，禁止 raw payload、Tool 全文、messages、reasoning 或合成事件。
+
+### WB-04 `workbench.get_case_snapshot.v1`
+
+按事件中的精确 `state_version/commit_id` 返回工作台读模型；版本暂不可用时返回 `EVENT_STREAM_GAP`，不得改读 latest 或生成完成状态。
+
+### PVD-01 `provider.read_catalog.v1`
+
+只由 Workbench 后端调用，返回固定 `ProviderBaselineVersion` 与 `ProviderAlertDescriptor`。运行时 baseline 不包含或引用隐藏评分材料。
+
+### PVD-02 `provider.execute_frozen_query.v1`
+
+只由 QueryWorker 调用；唯一业务输入是共享 `FrozenProviderQueryPlan` 与 Host 身份元数据。Provider 逐项复核 baseline、descriptor digest、授权范围摘要、capability、只读证明和 plan digest，不接受模型/前端补充参数。返回实际记录与 opaque selector；selector 来自本次查询结果，不得预置在计划中。
 
 ## 3. State-aware Gateway：AlertTracing SubAgent 可见 Tool
 
@@ -308,45 +336,11 @@ Context Tool 的 Python 函数签名中可以出现模型参数，但 `case_id`�
 }
 ```
 
-**输出一：`CompiledQueryPlan.v1`**
+**输出：共享 `IntentCompilationResult.v1`**
 
-```json
-{
-  "kind": "COMPILED",
-  "query_plan": {
-    "plan_id": "uuid",
-    "intent_ref": "uuid",
-    "capability_ref": "stable-tool-ref",
-    "schema_fingerprint": "sha256",
-    "read_only_proof": {"declaration_ref": "string", "verdict": "VERIFIED"},
-    "arguments": {},
-    "collection_scope": {"entities": [], "start": "RFC3339", "end": "RFC3339", "fields": [], "max_results": 0},
-    "expected_result_contract": {"record_paths": [], "schema_ref": "string"},
-    "estimated_usage": {"calls": 1, "rows": 0, "bytes": 0, "cost_units": 0},
-    "plan_digest": "sha256"
-  }
-}
-```
+`kind=COMPILED` 时必须携带 `FrozenProviderQueryPlan`，其 `intent_ref`、baseline、alert descriptor digest、authorized scope digest、asset、capability、Schema、只读证明、arguments、collection scope、result contract、估算、compiler version 和 plan digest 全部冻结。`kind=REFINE` 时只携带现有 `IntentRefinementFeedback`。两者严格 one-of，并绑定同一个 intent_ref。
 
-**输出二：`IntentRefinementFeedback.v1`**
-
-```json
-{
-  "kind": "REFINE",
-  "feedback": {
-    "feedback_id": "uuid",
-    "intent_ref": "uuid",
-    "code": "BUDGET_CALLS|BUDGET_ROWS|BUDGET_COST|TIME_WINDOW|PERMISSION|RETENTION|CAPABILITY_UNMAPPED|SCHEMA_DRIFT|UNCOMPILABLE",
-    "violations": [{"dimension": "TIME|ENTITIES|FIELDS|RESULT_SCALE|CAPABILITY", "requested": {}, "allowed": {}}],
-    "required_narrowing": ["TIME"],
-    "must_not_widen": ["ENTITIES", "FIELDS", "RESULT_SCALE"],
-    "parent_comparison_digest": "sha256",
-    "attempt_index": 1
-  }
-}
-```
-
-**行为**：给定相同 Intent、资产内容、Schema、连接约束与预算快照，编译结果和 `plan_digest` 必须确定。编译器只使用资产中声明式 recipe 和白名单 transform，不运行模型或代码。
+**行为**：给定相同 Intent、Provider baseline/alert/scope digest、资产内容、Schema、连接约束与预算快照，编译结果和 `plan_digest` 必须确定。编译器使用 Provider capability Schema、声明式资产语义和白名单 transform，不运行模型或代码；它不得读取 evidence round、curated frontier、预期 observation_ref、隐藏路径或评分材料，也不得接受预置 QueryPlan。
 
 **单调收敛**：有父反馈时，编译器先比较规范化 Intent；任何维度变宽返回 `NON_MONOTONIC_REFINEMENT`，不创建计划。
 
@@ -439,13 +433,13 @@ Context Tool 的 Python 函数签名中可以出现模型参数，但 `case_id`�
 
 ### EXE-01 `execution.claim_action.v1`
 
-用 `SELECT ... FOR UPDATE SKIP LOCKED` 或等价方式领取 `READY`/租约过期 Action，写 `lease_owner`、`lease_token`、`lease_expires_at` 并创建 QueryAttempt。返回冻结 QueryPlan。重复 claim 不修改其他有效租约。
+用 `SELECT ... FOR UPDATE SKIP LOCKED` 或等价方式领取 `READY`/租约过期 Action，写 `lease_owner`、`lease_token`、`lease_expires_at` 并创建 QueryAttempt。返回共享 `FrozenProviderQueryPlan`。重复 claim 不修改其他有效租约。
 
 默认数据库操作 2s；无可领取项返回空而非错误。
 
 ### EXE-02 `execution.execute_readonly_query.v1`
 
-Worker 根据 QueryPlan 的 capability ref 调用第三方 MCP。调用前再次验证连接权限、Schema 指纹、只读声明、时间和 retention；不允许 Worker 改参数。
+Worker 根据 FrozenProviderQueryPlan 的 Provider baseline/capability ref 调用 PVD-02 或第三方只读 MCP adapter。调用前再次验证 descriptor/scope digest、连接权限、Schema 指纹、只读声明、时间和 retention；不允许 Worker 改参数或切换到 offline provider。
 
 返回原始字节流、响应元数据、实际调用/行数/字节/成本和 provider request ID。超时必须标记结果是否 `KNOWN_NOT_CALLED|CALL_RESULT_UNKNOWN|KNOWN_RESPONSE`。
 
@@ -464,6 +458,16 @@ Worker 根据 QueryPlan 的 capability ref 调用第三方 MCP。调用前再次
 ### EXE-05 `execution.project_graph_commit.v1`
 
 领取 ProjectionOutbox，按 `commit_id` 幂等 MERGE 到 Neo4j，完成后写 projection watermark。投影读侧只有 watermark 精确包含 commit 才可使用。失败不影响 PostgreSQL 规范事实；有界退避重试并暴露滞后。
+
+## 6A. Evaluation Plane：运行后专用
+
+### EVL-01 `evaluation.finalize_validity.v1`
+
+输入固定 EvaluationRun 配置摘要、模型调用审计计数、fallback 审计、隐藏真值泄漏扫描和 trace 完整性结果，输出共享 `EvaluationValidity`。该接口不读取或修改 Case 事实；`VALID` 的硬条件由共享合同执行，不能由评分器放宽。
+
+### EVL-02 `evaluation.score_terminal_run.v1`
+
+仅在 Case 终态或 EvaluationRun 明确失败后，由独立服务读取冻结报告、轨迹和部署侧隐藏评分材料，输出评分制品引用。隐藏材料的 locator、答案、预期路径和 observation refs 不进入 ProviderBaselineVersion、CaseEvent 或任何运行时 Tool 返回。
 
 ## 7. Governance Plane：授权人/管理员专用
 
@@ -506,3 +510,5 @@ Worker 根据 QueryPlan 的 capability ref 调用第三方 MCP。调用前再次
 | AlertTracing `VERIFYING` | 空；Verifier 机械执行，只有 repair 结果回到 CONCLUDING |
 
 测试必须失败于以下任何情况：Main Agent 出现 update/cancel/approval/raw/Gateway Tool；SubAgent 出现 Supervisor、`task`、filesystem、shell、execute、interpreter、memory、generic MCP、CTX、ORC、EXE 或 GOV Tool；Tool 描述泄露对象地址或内部凭据；模型参数中出现可自选 `case_id`、`activation_id`、`expected_state_version`、`commit_id`、deployment scope 或幂等键。
+
+provider-backed 合同测试还必须失败于：Workbench/Supervisor 允许自由时间窗、实体或数据源范围；catalog/baseline/plan/query 参数出现预置轮次、查询模板、预期/排除 observation_ref、隐藏路径或 offline fallback；ProviderBaselineVersion 含评分材料引用；CaseEvent 含 raw payload/messages/reasoning；无真实模型调用的运行被标为能力指标有效。

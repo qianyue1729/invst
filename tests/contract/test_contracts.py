@@ -7,6 +7,16 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from invst.contracts.autonomy import (
+    CaseEvent,
+    EvaluationRun,
+    EvaluationValidity,
+    FrozenProviderQueryPlan,
+    IntentCompilationResult,
+    InvestigationIntent,
+    ProviderAlertDescriptor,
+    ProviderBaselineVersion,
+)
 from invst.contracts.compiler import (
     CompiledQueryPlan,
     IntentCompilerRequest,
@@ -201,6 +211,22 @@ SAMPLES: dict[type[BaseModel], dict[str, Any]] = {
         "strategy": {},
         "combination": {},
     },
+    CaseEvent: {
+        "event_id": U1,
+        "evaluation_run_id": U2,
+        "case_id": U1,
+        "sequence": 1,
+        "kind": "CASE_CREATED",
+        "occurred_at": NOW,
+        "state_version": 0,
+        "commit_id": U2,
+        "phase": "BOOTSTRAP",
+        "lifecycle_status": "CREATED",
+        "subject_ref": "case:1",
+        "related_refs": ["alert:1"],
+        "status_code": "CREATED",
+        "event_digest": SHA,
+    },
     CaseConclusionOutput: {
         "recommended_terminal": "INCONCLUSIVE",
         "strategy_version_ref": "strategy-v1",
@@ -308,6 +334,80 @@ SAMPLES: dict[type[BaseModel], dict[str, Any]] = {
         "graph_digest": SHA,
         "source": "postgres_canonical",
     },
+    EvaluationRun: {
+        "evaluation_run_id": U1,
+        "task_id": U2,
+        "case_id": U1,
+        "provider_baseline_ref": "provider:dedale:v1",
+        "alert_ref": "alert:dedale:1",
+        "alert_descriptor_digest": SHA,
+        "mode": "PROVIDER_BACKED",
+        "model_provider": "openai-compatible",
+        "model_id": "model-v1",
+        "model_revision": None,
+        "prompt_bundle_ref": "prompt:alert-tracing:v1",
+        "autonomy_policy_version_ref": "autonomy:v1",
+        "asset_ref": {"mode": "APPROVED", "version_or_digest": "asset-v1"},
+        "capability_snapshot_ref": U2,
+        "budget_config_digest": SHA,
+        "sampling_config_digest": "b" * 64,
+        "configuration_digest": "c" * 64,
+        "state": "RUNNING",
+        "created_at": NOW,
+        "started_at": NOW,
+        "ended_at": None,
+        "validity": {
+            "status": "PENDING",
+            "provider_backed": True,
+            "valid_model_invocation_count": 0,
+            "offline_fallback_used": False,
+            "hidden_truth_exposed": False,
+            "configuration_digest_matches": True,
+            "eligible_for_capability_metrics": False,
+            "reason_codes": [],
+        },
+    },
+    EvaluationValidity: {
+        "status": "VALID",
+        "provider_backed": True,
+        "valid_model_invocation_count": 3,
+        "offline_fallback_used": False,
+        "hidden_truth_exposed": False,
+        "configuration_digest_matches": True,
+        "eligible_for_capability_metrics": True,
+        "reason_codes": [],
+    },
+    FrozenProviderQueryPlan: {
+        "plan_id": U1,
+        "intent_ref": U2,
+        "intent_digest": SHA,
+        "provider_baseline_ref": "provider:dedale:v1",
+        "alert_ref": "alert:dedale:1",
+        "alert_descriptor_digest": "b" * 64,
+        "authorized_scope_digest": "c" * 64,
+        "asset_ref": {"mode": "APPROVED", "version_or_digest": "asset-v1"},
+        "capability_ref": "dedale.search",
+        "schema_fingerprint": SHA,
+        "read_only_proof": {
+            "declaration_ref": "capability:dedale.search:readonly",
+            "verdict": "VERIFIED",
+        },
+        "arguments": {"hosts": ["host-a"], "text_terms": ["service creation"]},
+        "collection_scope": {
+            "entities": ["HOST:host-a"],
+            "start": NOW.isoformat(),
+            "end": (NOW + timedelta(minutes=5)).isoformat(),
+            "fields": ["event_type", "process"],
+            "max_results": 10,
+        },
+        "expected_result_contract": {
+            "record_paths": ["$[*]"],
+            "schema_ref": "schema:dedale-event-v1",
+        },
+        "estimated_usage": {"calls": 1, "rows": 10, "bytes": 10240, "cost_units": 1},
+        "compiler_version": "provider-compiler-v1",
+        "plan_digest": SHA,
+    },
     FrontierPlanningOutput: {
         "decision": "REQUEST_CONCLUSION",
         "branch_assessments": [],
@@ -365,6 +465,50 @@ SAMPLES: dict[type[BaseModel], dict[str, Any]] = {
         "connection_constraint_ref": "connection:readonly",
         "budget_view_ref": "budget:case:1",
     },
+    IntentCompilationResult: {
+        "kind": "COMPILED",
+        "intent_ref": U2,
+        "compiler_version": "provider-compiler-v1",
+        "input_digest": SHA,
+        "result_digest": "b" * 64,
+        "frozen_query_plan": {
+            "plan_id": U1,
+            "intent_ref": U2,
+            "intent_digest": SHA,
+            "provider_baseline_ref": "provider:dedale:v1",
+            "alert_ref": "alert:dedale:1",
+            "alert_descriptor_digest": "b" * 64,
+            "authorized_scope_digest": "c" * 64,
+            "asset_ref": {"mode": "APPROVED", "version_or_digest": "asset-v1"},
+            "capability_ref": "dedale.search",
+            "schema_fingerprint": SHA,
+            "read_only_proof": {
+                "declaration_ref": "capability:dedale.search:readonly",
+                "verdict": "VERIFIED",
+            },
+            "arguments": {"hosts": ["host-a"]},
+            "collection_scope": {
+                "entities": ["HOST:host-a"],
+                "start": NOW.isoformat(),
+                "end": (NOW + timedelta(minutes=5)).isoformat(),
+                "fields": ["event_type"],
+                "max_results": 10,
+            },
+            "expected_result_contract": {
+                "record_paths": ["$[*]"],
+                "schema_ref": "schema:dedale-event-v1",
+            },
+            "estimated_usage": {
+                "calls": 1,
+                "rows": 10,
+                "bytes": 10240,
+                "cost_units": 1,
+            },
+            "compiler_version": "provider-compiler-v1",
+            "plan_digest": SHA,
+        },
+        "refinement_feedback": None,
+    },
     IntentRefinementFeedback: {
         "kind": "REFINE",
         "feedback": {
@@ -384,7 +528,70 @@ SAMPLES: dict[type[BaseModel], dict[str, Any]] = {
             "attempt_index": 1,
         },
     },
+    InvestigationIntent: {
+        "client_ref": "intent:1",
+        "gap_ref": U1,
+        "target_entities": [
+            {
+                "entity_type": "HOST",
+                "canonical_value": "host-a",
+                "source_ref": "alert:host",
+            }
+        ],
+        "relation_or_activity": "network_connection",
+        "time_semantics": {"start": NOW, "end": NOW + timedelta(minutes=5)},
+        "expected_evidence_types": ["network_event"],
+        "reason": "Close the source-to-target path gap",
+        "priority": 1,
+        "narrowing_parent_intent_ref": None,
+        "narrowing_claim": {"narrowed_dimensions": [], "unchanged_dimensions": []},
+    },
     PhaseInvocationContext: phase_context(),
+    ProviderAlertDescriptor: {
+        "provider_baseline_ref": "provider:dedale:v1",
+        "alert_ref": "alert:dedale:1",
+        "alert_version": "1",
+        "descriptor_digest": SHA,
+        "source_instance_ref": U1,
+        "status": "NEW",
+        "severity": "HIGH",
+        "external_claim": {
+            "claim_ref": "claim:dedale:1",
+            "claim_type": "SECURITY_ALERT",
+            "title": "Suspicious service activity",
+            "summary": "The Provider reports activity requiring investigation.",
+            "occurred_at": NOW,
+            "attributes": {"source": "dedale"},
+        },
+        "allowed_time_range": {"start": NOW - timedelta(hours=1), "end": NOW},
+        "initial_entities": [
+            {
+                "entity_type": "HOST",
+                "canonical_value": "host-a",
+                "source_ref": "claim:dedale:1",
+            }
+        ],
+        "allowed_data_source_refs": [U2],
+        "allowed_capability_refs": ["dedale.search"],
+        "allowed_fields": ["timestamp", "host", "event_type"],
+        "known_coverage_limits": ["The baseline contains a bounded time interval."],
+    },
+    ProviderBaselineVersion: {
+        "provider_baseline_ref": "provider:dedale:v1",
+        "provider_id": "dedale-local",
+        "dataset_id": "dedale-apt-2.5g",
+        "dataset_version": "dataset-v1",
+        "catalog_version": "catalog-v1",
+        "query_contract_version": "query-v1",
+        "catalog_digest": SHA,
+        "capability_snapshot_ref": U1,
+        "query_capability_refs": ["dedale.search"],
+        "scope_semantics_version": "scope-v1",
+        "provenance_refs": ["dataset:manifest:v1"],
+        "read_only": True,
+        "status": "DEPLOYED",
+        "content_digest": "b" * 64,
+    },
     QueryActionStateSnapshot: {
         "action_id": U1,
         "case_id": U1,
@@ -577,3 +784,94 @@ def test_planning_output_enforces_mutually_exclusive_payloads() -> None:
     }
     with pytest.raises(ValidationError, match="PROPOSE_INTENTS"):
         FrontierPlanningOutput.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "forbidden_arguments",
+    [
+        {"dataset_round": 1},
+        {"nested": {"evidenceRounds": []}},
+        {"expected_observation_refs": ["fact:answer"]},
+        {"exclude": {"observation_ref": "fact:answer"}},
+        {"hidden_path": ["entry", "target"]},
+        {"query_template": {"hosts": ["host-a"]}},
+        {"offline_fallback": "fixed-answer"},
+    ],
+)
+def test_frozen_provider_plan_rejects_prearranged_investigation_hints(
+    forbidden_arguments: dict[str, object],
+) -> None:
+    payload = {**SAMPLES[FrozenProviderQueryPlan], "arguments": forbidden_arguments}
+    with pytest.raises(ValidationError, match="forbidden hint key"):
+        FrozenProviderQueryPlan.model_validate(payload)
+
+
+def test_provider_alert_claim_rejects_hidden_truth_metadata() -> None:
+    external_claim = {
+        **SAMPLES[ProviderAlertDescriptor]["external_claim"],
+        "attributes": {"groundTruth": {"entry": "host-a"}},
+    }
+    payload = {**SAMPLES[ProviderAlertDescriptor], "external_claim": external_claim}
+    with pytest.raises(ValidationError, match="forbidden hint key"):
+        ProviderAlertDescriptor.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "value"),
+    [
+        (ProviderBaselineVersion, "provenance_refs", ["scoring:hidden-truth:v1"]),
+        (ProviderBaselineVersion, "query_capability_refs", ["provider.dataset-round"]),
+        (ProviderAlertDescriptor, "allowed_fields", ["timestamp", "groundTruth"]),
+        (ProviderAlertDescriptor, "allowed_capability_refs", ["query-template:entry"]),
+    ],
+)
+def test_provider_baseline_and_scope_reject_hidden_reference_names(
+    model: type[BaseModel], field: str, value: list[str]
+) -> None:
+    payload = {**SAMPLES[model], field: value}
+    with pytest.raises(ValidationError, match="forbidden hint ref"):
+        model.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"valid_model_invocation_count": 0}, "validity signals"),
+        ({"offline_fallback_used": True}, "validity signals"),
+        ({"hidden_truth_exposed": True}, "validity signals"),
+        ({"provider_backed": False}, "validity signals"),
+    ],
+)
+def test_valid_evaluation_requires_provider_backed_model_evidence(
+    override: dict[str, object], message: str
+) -> None:
+    payload = {**SAMPLES[EvaluationValidity], **override}
+    with pytest.raises(ValidationError, match=message):
+        EvaluationValidity.model_validate(payload)
+
+
+def test_invalid_evaluation_cannot_enter_capability_metrics() -> None:
+    payload = {
+        **SAMPLES[EvaluationValidity],
+        "status": "INVALID",
+        "eligible_for_capability_metrics": True,
+        "reason_codes": ["MODEL_CALL_ZERO"],
+    }
+    with pytest.raises(ValidationError, match="only VALID"):
+        EvaluationValidity.model_validate(payload)
+
+
+def test_intent_compilation_result_enforces_one_of_and_matching_intent() -> None:
+    with pytest.raises(ValidationError, match="forbids refinement_feedback"):
+        IntentCompilationResult.model_validate(
+            {
+                **SAMPLES[IntentCompilationResult],
+                "refinement_feedback": SAMPLES[IntentRefinementFeedback],
+            }
+        )
+
+    plan = {**SAMPLES[IntentCompilationResult]["frozen_query_plan"], "intent_ref": U1}
+    with pytest.raises(ValidationError, match="intent_ref does not match"):
+        IntentCompilationResult.model_validate(
+            {**SAMPLES[IntentCompilationResult], "frozen_query_plan": plan}
+        )

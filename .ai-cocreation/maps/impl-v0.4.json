@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "artifact": "impl",
+  "status": "converged",
+  "title": "通用第三方告警溯源",
+  "version": "0.4",
+  "branches": [
+    {
+      "label": "共享 Pydantic 合同",
+      "status": "confirmed",
+      "children": [
+        {"label": "ProviderAlertDescriptor 与 ProviderBaselineVersion", "status": "confirmed", "children": []},
+        {"label": "InvestigationIntent 与 IntentCompilationResult", "status": "confirmed", "children": []},
+        {"label": "FrozenProviderQueryPlan", "status": "confirmed", "children": []},
+        {"label": "EvaluationRun CaseEvent EvaluationValidity", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "安全约束",
+      "status": "confirmed",
+      "children": [
+        {"label": "extra forbid 与版本化摘要", "status": "confirmed", "children": []},
+        {"label": "Provider 参数保留键递归拒绝", "status": "confirmed", "children": []},
+        {"label": "CaseEvent 只含脱敏规范引用", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "评测有效性",
+      "status": "confirmed",
+      "children": [
+        {"label": "真实模型调用为必要条件", "status": "confirmed", "children": []},
+        {"label": "offline 与 replay 不具备能力指标资格", "status": "confirmed", "children": []},
+        {"label": "隐藏真值泄漏立即 INVALID", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "Schema 与验证",
+      "status": "confirmed",
+      "children": [
+        {"label": "八份新 snapshots", "status": "confirmed", "children": []},
+        {"label": "合同测试与禁止字段检查", "status": "confirmed", "children": []},
+        {"label": "Ruff BasedPyright Schema check", "status": "confirmed", "children": []}
+      ]
+    },
+    {
+      "label": "后续实现",
+      "status": "deferred",
+      "children": [
+        {"label": "Provider catalog query 业务逻辑", "status": "deferred", "children": []},
+        {"label": "Agent runtime 接线", "status": "deferred", "children": []},
+        {"label": "数据库表与迁移", "status": "deferred", "children": []}
+      ]
+    }
+  ]
+}

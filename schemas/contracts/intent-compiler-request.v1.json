@@ -81,6 +81,12 @@
           "title": "Client Ref",
           "type": "string"
         },
+        "contract_version": {
+          "const": "investigation-intent.v1",
+          "default": "investigation-intent.v1",
+          "title": "Contract Version",
+          "type": "string"
+        },
         "expected_evidence_types": {
           "items": {
             "minLength": 1,

@@ -3,6 +3,15 @@
 from collections.abc import Mapping
 from typing import Any
 
+from invst.contracts.autonomy import (
+    CaseEvent,
+    EvaluationRun,
+    EvaluationValidity,
+    FrozenProviderQueryPlan,
+    IntentCompilationResult,
+    ProviderAlertDescriptor,
+    ProviderBaselineVersion,
+)
 from invst.contracts.enums import SopPhase
 from invst.contracts.export import check_snapshots
 from invst.contracts.skills import FrontierPlanningOutput
@@ -65,3 +74,44 @@ def test_intent_schema_has_no_platform_query_mechanism_fields() -> None:
         "parameter",
     }
     assert fields.isdisjoint(forbidden)
+
+
+def test_provider_backed_schema_surface_has_no_prearranged_investigation_fields() -> None:
+    forbidden = {
+        "curated_frontier",
+        "dataset_round",
+        "evidence_frontier",
+        "evidence_round",
+        "expected_observation_ref",
+        "ground_truth",
+        "hidden_path",
+        "offline_fallback",
+        "precompiled_query",
+        "query_template",
+    }
+    models = (
+        ProviderAlertDescriptor,
+        ProviderBaselineVersion,
+        FrozenProviderQueryPlan,
+        IntentCompilationResult,
+        EvaluationRun,
+        EvaluationValidity,
+        CaseEvent,
+    )
+    for model in models:
+        assert property_names(model.model_json_schema()).isdisjoint(forbidden)
+
+
+def test_case_event_schema_has_no_raw_or_reasoning_payload() -> None:
+    fields = property_names(CaseEvent.model_json_schema())
+    assert fields.isdisjoint(
+        {
+            "content_json_string",
+            "raw_content",
+            "raw_payload",
+            "reasoning",
+            "reasoning_content",
+            "messages",
+            "payload",
+        }
+    )

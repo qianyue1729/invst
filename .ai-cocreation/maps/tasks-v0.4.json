@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "artifact": "tasks",
+  "status": "converged",
+  "title": "完全端到端自主调查",
+  "version": "0.4",
+  "branches": [
+    {"label": "历史基线", "status": "confirmed", "children": [{"label": "T-001..T-013 压缩为既有能力摘要", "status": "confirmed", "children": []}]},
+    {
+      "label": "T-014 合同前置",
+      "status": "confirmed",
+      "children": [
+        {"label": "更新 DESIGN 与全部 IMPL 文档", "status": "confirmed", "children": []},
+        {"label": "定义八个共享 Pydantic 合同", "status": "confirmed", "children": []},
+        {"label": "更新 snapshots 与静态验证", "status": "confirmed", "children": []},
+        {"label": "不实现 Provider runtime 或数据库逻辑", "status": "confirmed", "children": []}
+      ]
+    },
+    {"label": "T-015 Provider 入口", "status": "deferred", "children": [{"label": "Catalog 与结构化范围化启动", "status": "deferred", "children": []}]},
+    {
+      "label": "T-016 自主查询闭环",
+      "status": "deferred",
+      "children": [
+        {"label": "Intent 编译 冻结计划 动态 Provider 查询", "status": "deferred", "children": []},
+        {"label": "移除 provider-backed 预置路径", "status": "deferred", "children": []}
+      ]
+    },
+    {"label": "T-017 运行与展示", "status": "deferred", "children": [{"label": "独立 EvaluationRun 与规范 CaseEvent", "status": "deferred", "children": []}]},
+    {"label": "T-018 有效性 Gate", "status": "deferred", "children": [{"label": "无泄漏评分 故障注入 Provider-backed E2E", "status": "deferred", "children": []}]}
+  ]
+}

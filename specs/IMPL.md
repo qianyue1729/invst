@@ -1,18 +1,18 @@
 ---
 title: 通用第三方告警溯源实现合同
 artifact: IMPL
-version: "0.3"
+version: "0.4"
 status: approved-for-tasking
-date: 2026-08-10
-spec: SPEC.md v0.3
-design: DESIGN.md v0.3
-decision_baseline: D-001..D-058 + I-001..I-007 effective revisions
+date: 2026-08-13
+spec: SPEC.md v0.4
+design: DESIGN.md v0.4
+decision_baseline: D-001..D-062 + I-001..I-010 effective revisions
 supersedes: specs/mvp-single-source-loop/IMPL-GUIDE.md
 ---
 
 # IMPL：通用第三方告警溯源
 
-本文把 [SPEC.md](SPEC.md) v0.3 与 [DESIGN.md](DESIGN.md) v0.3 转成可直接拆任务的实现合同。规范性子包：
+本文把 [SPEC.md](SPEC.md) v0.4 与 [DESIGN.md](DESIGN.md) v0.4 转成可直接拆任务的实现合同。规范性子包：
 
 - [IMPL-instructions.md](IMPL-instructions.md)：Core Policy、Alert Tracing SOP、phase contracts 与运行时装配；
 - [IMPL-skills.md](IMPL-skills.md)：四个 phase Skill 的输入、输出、权限、路由与评测；
@@ -47,7 +47,7 @@ Deep Agents 官方异步 SubAgent 使用独立 thread/run，并在同部署时�
 
 ### 仓库现状
 
-当前仓库只有规格与说明，没有依赖清单、源码或迁移。实现必须从清晰包边界开始，不能把旧 MVP 文档当作已存在代码。首个任务先建立项目骨架、锁文件、Schema 生成和本地依赖编排。
+当前仓库已完成 TASKS v0.3 的 T-001..T-013，并包含 Provider 演示、Agent runtime 与 PostgreSQL 业务实现。本 v0.4 前置切片只更新合同、Schema snapshot 与文档 Gate，不把现存实现自动认定为满足新的 provider-backed 自主调查边界。旧 `dataset_round/evidence_rounds/observation_ref` 路径仍是后续迁移对象，本切片不修改 Provider、Agent runtime 或数据库业务逻辑。
 
 ### 人与 AI 的职责
 
@@ -118,11 +118,26 @@ Worker 不持有数据库事务跨越网络调用。它先租约领取、创建 
 
 `gateway.read_raw_evidence_fragment` 不把正文放入 ToolMessage。ToolMessage 只返回临时 handle 和摘要；进程内有界缓存把正文通过 LangGraph `UntrackedValue`/model request override 注入下一次 evidence-review 模型调用。该正文不进入 Checkpoint、trace、audit payload 或 AgentWorkingSummary；崩溃后重新走授权读取。这样无需牺牲 SubAgent thread 持久化，也不会把不可信原始内容带入后续 phase。
 
+### IMP-D-014：八个共享自主调查合同作为唯一边界类型
+
+`src/invst/contracts/autonomy.py` 作为统一公共入口导出 `ProviderAlertDescriptor`、`ProviderBaselineVersion`、`InvestigationIntent`、`IntentCompilationResult`、`FrozenProviderQueryPlan`、`EvaluationRun`、`CaseEvent` 和 `EvaluationValidity`。八个合同均为 Pydantic v2 closed-world immutable model，并各自拥有独立 v1 JSON Schema snapshot；`InvestigationIntent` 为兼容既有 import 保留原定义位置，但公共入口与 Skill 使用同一个类，不维护第二份字段定义。
+
+### IMP-D-015：provider-backed 合同递归拒绝预安排调查提示
+
+Provider catalog/baseline Schema 不提供 evidence round、查询模板、预期 observation_ref、隐藏路径或 fallback 字段。`FrozenProviderQueryPlan.arguments` 和 ExternalClaim 扩展属性还要递归检查规范化键名，拒绝 snake/camel case 的预置轮次、curated frontier、预期或排除 observation ref、hidden/ground-truth path、预编译查询和 offline fallback。该校验发生在业务 Provider/Worker 之前；本切片只实现合同校验，不接线执行路径。
+
+### IMP-D-016：EvaluationValidity 与案件终态正交
+
+`EvaluationRun` 固定 Provider/alert/case、模型、Prompt、策略、资产、能力、预算、采样和配置摘要。`EvaluationValidity` 单独表达 `PENDING|VALID|INVALID`：只有 provider-backed、有效模型调用数大于零、没有 offline fallback、没有隐藏真值泄漏且配置摘要一致的 `VALID` 运行可以进入能力指标。offline regression 和 historical replay 可以有独立运行记录，但永远不具备 provider-backed 指标资格。
+
 ## Components and Ownership / 组件与所有权
 
 ```mermaid
 flowchart TB
   MAIN[Main Deep Agent]
+  UI[Investigation Workbench]
+  FACADE[Workbench Facade]
+  PROVIDER[Provider catalog + readonly query]
   SUP[Supervisor Facade]
   AGENT[AlertTracing Deep Agent]
   GW[State-aware Gateway]
@@ -139,6 +154,9 @@ flowchart TB
   EXT[Third-party read-only MCP]
   ALERT[Alert escalation adapter]
 
+  UI --> FACADE
+  FACADE --> PROVIDER
+  FACADE --> SUP
   MAIN --> SUP
   SUP --> AGENT
   AGENT --> GW
@@ -148,6 +166,7 @@ flowchart TB
   GW --> PG
   API --> PG
   WORKER --> PG
+  WORKER --> PROVIDER
   WORKER --> EXT
   WORKER --> OBJ
   OBJ --> KMS
@@ -158,6 +177,8 @@ flowchart TB
 
 | 模块 | 代码所有权 | 主要依赖 |
 |---|---|---|
+| `contracts.autonomy` | 八个共享 provider-backed 自主调查边界模型与 Schema | Pydantic；无业务执行依赖 |
+| `api.workbench` | Provider catalog、结构化启动、CaseEvent/快照读接口 | application ports；后续切片实现 |
 | `app.supervisor` | Main Agent 的 start/check/list/report Facade 与 Agent Protocol 适配 | deepagents adapter, dispatch service |
 | `app.alert_tracing_agent` | Deep Agent graph、中间件、有界激活和 Tool 可达性自检 | prompts, gateway tools, checkpointer |
 | `app.activation_scheduler` | Dispatch、Wakeup、单写租约和同 thread 恢复 | PostgreSQL, agent runtime |
@@ -175,6 +196,8 @@ flowchart TB
 | `adapters.kms` | envelope key API | provider SDK |
 | `adapters.mcp` | compiler 与第三方只读 MCP client | MCP transport |
 | `adapters.alerting` | 仅升级动作 | external provider |
+| `adapters.provider` | Provider catalog/query 协议适配；只接受冻结计划 | 后续切片实现；本合同提交不创建 |
+| `application.evaluation` | EvaluationRun/Validity 与 post-run 评分编排 | 后续切片实现；隐藏真值不进入运行面 |
 | `api` | Case、review、governance、health | application services |
 
 ## Control Flow and Contracts / 控制流与合同
@@ -182,7 +205,9 @@ flowchart TB
 ### Agent-owned 激活循环
 
 ```text
-Main Agent start_alert_tracing
+Workbench lists ProviderAlertDescriptor from a pinned ProviderBaselineVersion
+-> user explicitly starts a new EvaluationRun for one descriptor
+-> backend derives Case scope from the descriptor digest, never from free text
 -> SupervisorFacade idempotent dispatch
 -> ActivationScheduler acquires case write lease
 -> build ActivationContext from PostgreSQL canonical state
@@ -196,6 +221,8 @@ Main Agent start_alert_tracing
 -> persist runtime refs/checkpoint
 -> WakeupEvent starts next activation on the same subagent_thread_id
 ```
+
+在 provider-backed profile 中，`InvestigationIntent -> IntentCompilationResult(COMPILED) -> FrozenProviderQueryPlan` 是创建 QueryAction 的唯一入口。`REFINE` 结果不得创建 Action。任何 catalog/baseline/plan 参数出现预安排调查提示都在合同校验处失败；不存在切到 offline fixture 的替代分支。
 
 每个 Gateway 写动作实现：
 
@@ -256,6 +283,10 @@ release lease and wait for durable wakeup when required
 8. SOP phase、state_version 与 allowed-action 机械条件属于 PostgreSQL；Checkpoint 仅保存控制引用和可丢弃摘要。
 9. WakeupEvent 至少一次消费但按 event/state version 去重；重复恢复不得产生重复业务效果。
 10. 预算 ledger 不可变，account 是账本汇总；动作创建时原子预留。
+11. Provider-backed Case 的范围只能来自固定 `ProviderAlertDescriptor` 与 `ProviderBaselineVersion` 摘要；前端/模型不能覆盖。
+12. FrozenProviderQueryPlan 必须绑定 Intent、baseline、alert descriptor 与授权范围摘要，创建后不可变。
+13. EvaluationValidity 与 Case 终态分别记录；无效评测不改写 Case 事实，但不得进入能力指标。
+14. CaseEvent 只保存规范对象引用、版本和脱敏状态，不保存 raw payload、messages 或 reasoning。
 
 ### 数据库角色
 
@@ -305,6 +336,8 @@ release lease and wait for durable wakeup when required
 - 使用一个版本化 `Settings.v1`，启动时全量校验；没有“无限”或负数语义。
 - Secret 只通过 secret manager/environment reference 注入，不写配置文件、日志或 Checkpoint。
 - 生产配置必须显式给出模型 ID、预算、留存、KMS/object provider 和外部升级 adapter；开发默认值不能静默进入生产。
+- 运行 profile 是 sealed enum：`PROVIDER_BACKED`、`OFFLINE_PROTOCOL_REGRESSION`、`HISTORICAL_REPLAY`。provider-backed 缺模型配置时启动失败，不允许 `auto` 选择 offline。
+- 隐藏评分材料通过独立 post-run evaluator 配置定位，不属于 ProviderBaselineVersion、Settings 的运行面或任意 Agent/Gateway context。
 
 ### 首版有限默认值
 
@@ -375,7 +408,8 @@ Token、行数、字节、成本、总时长和留存天数没有可跨部署通
 4. **Adapter integration**：模拟 MCP、S3/KMS、Neo4j、告警升级；不依赖真实凭据。
 5. **Prompt eval**：`SK-E01..SK-E10`，固定原始 fixtures 和 adversarial data。
 6. **Fault injection**：网络超时、结果未知、对象已存/DB 未写、commit 前崩溃、commit 后 checkpoint 前崩溃、重复 Wakeup、并发激活、租约丢失、Neo4j 丢失、KMS 不可用。
-7. **E2E**：AC-01..AC-15。
+7. **E2E**：AC-01..AC-19；provider-backed 与 offline regression 指标分开。
+8. **Provider-backed contract**：八个共享模型、递归禁止键、独立运行、评测有效性与 CaseEvent 数据最小化；本前置切片不运行 Provider/runtime/database 业务 E2E。
 
 ### 必过 Gate
 
@@ -393,6 +427,9 @@ Token、行数、字节、成本、总时长和留存天数没有可跨部署通
 | G-10 No close | API、Tool、状态机和 adapter 中不存在自动关闭路径 |
 | G-11 Supervisor boundary | start 返回稳定 task；check/list/report 读取规范状态；update/cancel/approval/raw/internal Tool 均不可达 |
 | G-12 Autonomy policy | 案件固定版本；策略升级只扩大语义动作且旧案件不热切换，安全不变量不可配置 |
+| G-13 Autonomous provider contract | catalog/baseline/plan Schema 与嵌套参数不存在 evidence round、预置查询、预期 observation_ref、隐藏路径或 offline fallback |
+| G-14 Evaluation validity | 只有 provider-backed、有效模型调用 > 0、配置一致、无 fallback/真值泄漏的 VALID 运行进入能力指标 |
+| G-15 Case event minimization | CaseEvent 只有规范引用、版本、游标和脱敏状态，不存在 raw payload、messages 或 reasoning |
 
 模型质量不以“看起来合理”验收；需记录固定 eval 集上结构成功率、绑定接受率、越界率、Token 和延迟。阈值由首个模型评测后由人确认，未达阈值不进入生产自动模式。
 
@@ -420,6 +457,7 @@ invst/
 │  │  ├─ orchestration/
 │  │  └─ ports/
 │  ├─ contracts/
+│  │  ├─ autonomy.py
 │  │  ├─ skills/
 │  │  ├─ tools/
 │  │  ├─ persistence/
@@ -460,13 +498,12 @@ Domain 不导入 Deep Agents、LangGraph、数据库或 provider SDK。`contract
 
 ## Rollout and Migration / 落地与迁移
 
-1. **Dev-only Agent tracer bullet**：Main Agent Supervisor Facade、一个 AlertTracing SubAgent、单批准资产、模拟 MCP、Postgres 规范状态/图和 fake alert adapter；跑通 start → activation → query wait → wakeup → review → conclusion → report，不自动对外发送。
-2. **Execution hardening**：动态 Gateway Tool、分层状态、激活租约、重复 Wakeup、预算、Action/Attempt、对象/KMS fake、故障注入和 Checkpoint 恢复。
-3. **Candidate onboarding**：capability-adaptation、compiler MCP、候选覆盖和人工 Interrupt。
-4. **Projection/data lifecycle**：Neo4j exact commit、retention、Hold、delete tombstone。
-5. **Shadow**：真实只读连接，只生成报告，不外部升级；比较分析师结论和成本。
-6. **Candidate guarded**：候选模式始终人工升级；资产晋升由授权人决定。
-7. **Approved auto escalation**：只有通过全部 Gate 的批准资产版本打开自动升级 feature flag。
+1. **v0.4 合同前置**：冻结文档与八个共享 Pydantic/JSON Schema 合同；只验证合同、Schema、lint 与类型，不接线业务路径。
+2. **Provider 入口纵切**：以 ProviderAlertDescriptor/Baseline 实现 catalog 与结构化启动，移除 provider-backed 自由文本范围输入。
+3. **自主查询纵切**：把模型 Intent 接入 IntentCompilationResult/FrozenProviderQueryPlan，移除 provider-backed 预置轮次、查询、observation_ref 和隐藏路径。
+4. **运行与展示纵切**：独立 EvaluationRun、CaseEvent 流和精确快照；不合成进度。
+5. **有效性与评分纵切**：EvaluationValidity、隐藏评分面、泄漏/零调用/fallback 故障注入和 provider-backed E2E。
+6. **后续生产 Gate**：沿用既有预算、恢复、治理、投影、数据保护与自动升级 Gate，并扩展到 AC-16..AC-19/G-13..G-15。
 
 回滚：关闭新案件创建或自动升级 feature flag；不销毁活动案件规范状态。资产错误使用 GOV-02 前向撤销。应用版本回滚必须兼容已写合同/迁移；不允许数据库 destructive rollback。
 
@@ -486,6 +523,9 @@ Domain 不导入 Deep Agents、LangGraph、数据库或 provider SDK。`contract
 | IMP-D-011、Gateway Tool envelope | FR-21、NFR-01、NFR-06 | AC-15、G-01/G-07 |
 | IMP-D-012、AutonomyPolicy | NFR-12、ADR-17 | AC-15、G-12 |
 | IMP-D-013、ephemeral raw injection | NFR-01、NFR-07、ADR-02/ADR-13 | AC-07、AC-12、AC-15、G-01/G-09 |
+| IMP-D-014、`contracts.autonomy` | FR-22..FR-25、ADR-18..ADR-20 | AC-16..AC-19、G-13..G-15 |
+| IMP-D-015、FrozenProviderQueryPlan | FR-05、FR-06、FR-22、FR-23、NFR-13 | AC-03、AC-16、AC-17、AC-19、G-13 |
+| IMP-D-016、EvaluationRun/Validity | FR-23、NFR-13、NFR-14 | AC-17、AC-18、G-14/G-15 |
 | governance tools | FR-17、FR-18 | AC-02、AC-11、AC-12 |
 | verifier | FR-13..FR-16 | AC-01、AC-05、AC-13 |
 
@@ -495,55 +535,46 @@ Domain 不导入 Deep Agents、LangGraph、数据库或 provider SDK。`contract
 
 | 项目 | 处理 |
 |---|---|
-| 生产模型 provider/model ID | 必填配置；T-007 评测后由人批准 |
+| 生产模型 provider/model ID | provider-backed profile 必填；后续有效性纵切评测后由人批准 |
 | intent-to-query MCP 的首个实际 server | 先实现 fake/contract server，再接授权平台 |
 | S3/KMS/Secret provider | 通过 port 选择；部署前 IAM 和破坏性删除演练 |
 | 生产预算、并发、重试和留存 | 由压测、第三方配额和安全政策确认 |
 | 告警升级 provider | fake adapter 起步；真实 adapter 需支持稳定幂等或 UNKNOWN 转人工 |
 | Deep Agents 异步 API 变化 | 只修改 `adapters.deepagents`；Supervisor Tool contract 与 AgentDispatch schema 不随框架升级变化 |
+| Provider catalog/query 传输协议 | 后续切片选择；八个共享合同、禁止项和失败关闭语义不变 |
+| 旧 offline/demo fixture 的删除时间 | 可保留 CI regression；不得被 provider-backed profile、Workbench 或能力指标引用 |
 
 ## Convergence Map / 收敛图
 
 ```mermaid
 mindmap
-  root((通用第三方告警溯源 · IMPL v0.3))
-    ✅ 运行时骨架
-      ✅ Supervisor Facade 异步启动独立 SubAgent thread
-      ✅ 同一 Deep Agent 以有界 Activation 持有 SOP loop
-      ✅ Wakeup 事件恢复，Checkpoint 只存控制引用与摘要
-    ✅ Prompt Pack
-      ✅ Core、SOP、phase contract、Runtime Envelope 四层组合
-      ✅ phase 随规范状态动态加载并允许激活内连续决策
-      ✅ 原始数据以可逆 JSON 不可信数据块注入
-    ✅ Skill Pack
-      ✅ 四个语义 Skill 是同一 SubAgent 的 phase contracts
-      ✅ capability/planning/review/conclusion 各自最小权限
-      ✅ AutonomyPolicy 固定每案可选动作和激活预算
-    ✅ Tool Pack
-      ✅ Main Agent 只有 start/check/list/report
-      ✅ Gateway 按 phase 动态投影读与语义动作 Tool
-      ✅ Host 注入版本/幂等，后端 Plane 不注入模型
-    ✅ 数据与事务
-      ✅ Dispatch、Activation、Wakeup、SOPDecision 持久审计
-      ✅ QueryAction 预留预算与创建同事务
-      ✅ 原始对象、Attempt 和 Receipt 不可变
-      ✅ 树图版本和 Outbox 以 commit_id 原子提交
-    ✅ 安全与可靠性
-      ✅ 只读外部调用、信封加密、受审计解密
-      ✅ Agent 单写租约、版本冲突与重复 Wakeup 去重
-      ✅ 查询租约 Worker、至少一次尝试、首次有效成功规范化
-      ✅ SYSTEM_CONSISTENCY 错误回滚并停止案件
-    ✅ 交付与验证
-      ✅ 先做单平台完整纵切再扩展候选接入
-      ✅ 契约、故障注入、对抗提示和端到端验收
-      ✅ 文档明确已接受的模型规范化风险
-    ◆ 部署配置
-      ◆ 精确模型、预算、重试、超时和留存值在环境配置锁定
+  root((通用第三方告警溯源 · IMPL v0.4))
+    ✅ 共享 Pydantic 合同
+      ✅ ProviderAlertDescriptor 与 ProviderBaselineVersion
+      ✅ InvestigationIntent 与 IntentCompilationResult
+      ✅ FrozenProviderQueryPlan
+      ✅ EvaluationRun CaseEvent EvaluationValidity
+    ✅ 安全约束
+      ✅ extra forbid 与版本化摘要
+      ✅ Provider 参数保留键递归拒绝
+      ✅ CaseEvent 只含脱敏规范引用
+    ✅ 评测有效性
+      ✅ 真实模型调用为必要条件
+      ✅ offline 与 replay 不具备能力指标资格
+      ✅ 隐藏真值泄漏立即 INVALID
+    ✅ Schema 与验证
+      ✅ 八份新 snapshots
+      ✅ 合同测试与禁止字段检查
+      ✅ Ruff BasedPyright Schema check
+    ⏸ 后续实现
+      ⏸ Provider catalog query 业务逻辑
+      ⏸ Agent runtime 接线
+      ⏸ 数据库表与迁移
 ```
 
 ## Implementation Gate / 实现门
 
-- 上游 SPEC/DESIGN 已批准且未被隐式改变。
-- Supervisor、Agent Activation、Prompt、phase Skill、Gateway Tool、持久化、配置、测试 Gate 和纵向落地顺序均可直接拆任务。
-- 部署替换点有明确人类确认责任，不阻塞代码骨架与模拟纵切。
-- 状态：`approved-for-tasking`。
+- 上游 SPEC v0.4 与 DESIGN v0.4 已批准且未被隐式改变。
+- 八个共享合同、所有 IMPL 分册、Schema/安全/有效性 Gate 和后续纵向落地顺序一致。
+- Provider、Agent runtime 和数据库业务实现明确延后，不阻塞合同前置切片。
+- 用户于 2026-08-13 确认本收敛图；状态：`approved-for-tasking`。

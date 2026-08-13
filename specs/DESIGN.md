@@ -2,10 +2,10 @@
 title: 通用第三方告警溯源系统设计
 artifact: DESIGN
 version: "0.4"
-status: draft
-date: 2026-08-12
+status: approved-for-implementation
+date: 2026-08-13
 spec: SPEC.md v0.4
-decision_baseline: D-001..D-061 effective revisions
+decision_baseline: D-001..D-062 effective revisions
 supersedes: specs/mvp-single-source-loop/DESIGN.md
 ---
 
@@ -243,11 +243,13 @@ Gateway 综合三层状态生成 `allowed_actions`。SubAgent 通过结构化 `S
 
 固定数据集允许重复读取同一底层记录，但不得向模型提供策划好的 evidence round、预期主路径、关系答案或隐藏真值。模型在每次 `PLANNING` 中只能依据当前规范树图选择证据缺口并提出平台无关 Intent；新 Receipt 经审阅和原子树图提交后，下一次 Activation 才能看到新增规范事实。
 
+provider-backed 运行的 catalog、baseline、compiler input、冻结 QueryPlan 与 Provider query 参数中还必须机械禁止：预置查询或查询模板、预期/排除 `observation_ref`、curated frontier、隐藏路径，以及任何 offline fallback 指令。Provider 可以返回稳定 opaque record selector，但该 selector 只能由实际查询结果产生，不能由评测资产预先交给 compiler 或模型。相同数据和 Intent 可以得到相同确定性查询结果；这不等于 Provider 预先安排调查路径。
+
 隐藏真值属于独立的 Post-run Evaluation Plane。它只在运行终态或明确失败后读取冻结报告、轨迹和数据集评分材料，生成评测结果；对 Workbench、AlertTracing、Gateway、compiler、Worker 和 Provider 查询结果全部不可达。
 
 ### ADR-19：独立评测运行与真实模型失败关闭
 
-每次“开始调查/重新评测”创建新的 `EvaluationRun`、Case、AgentDispatch 和 SubAgent thread，即使选择同一 Provider 告警也不复用已有 Case。`EvaluationRun` 固定 Provider baseline、告警版本、模型 provider/ID、Prompt bundle、AutonomyPolicy、资产/能力版本、预算和采样配置，并记录是否满足能力评测资格。
+每次“开始调查/重新评测”创建新的 `EvaluationRun`、Case、AgentDispatch 和 SubAgent thread，即使选择同一 Provider 告警也不复用已有 Case。`EvaluationRun` 固定 Provider baseline、告警版本、模型 provider/ID、Prompt bundle、AutonomyPolicy、资产/能力版本、预算和采样配置；独立 `EvaluationValidity` 记录真实模型调用数、配置一致性、fallback、隐藏真值泄漏和能力指标资格。
 
 能力评测模式必须加载 provider-backed 真实模型；`OfflineDemoChatModel` 只属于合同回归 profile。真实模型配置缺失、首次有效模型调用未发生或 provider 错误耗尽时，运行标记为 `INVALID` 或 `FAILED`，不得以离线模型、旧报告或确定性路径生成器替代。Case 的业务失败状态与评测有效性分开，避免把基础设施错误计为模型调查结论。
 
@@ -372,7 +374,7 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 
 ### 具体走通：跨主机入口链与恢复失败
 
-正常路径：分析师让 Main Agent 调查一条主机 A 告警。Supervisor 以启动幂等键创建 AgentDispatch、Case 和 SubAgent thread。第一次激活读取批准资产、`PLANNING` 和合法动作，连续选择代理日志与身份日志 Intent；Gateway 编译、预留预算并创建同轮 QueryAction 后返回 `WAITING_EXTERNAL`，激活让出。Worker 并行找到从外部 IP 到主机 A、账号到主机 B 的观察；屏障事件恢复同一 thread。第二次激活在 `REVIEWING` 规范化并提交事实，随后在 `PLANNING` 追加主机 B 文件活动查询。最终 `case-conclusion` 选择跨主机入口链，Verifier 逐边通过，批准资产模式生效升级并生成正式报告；Main Agent 只读取该报告。
+正常路径：分析师从 Provider 目录选择一条主机 A 告警并显式启动评测。Workbench 以告警描述摘要和启动幂等键创建 EvaluationRun、AgentDispatch、Case 和 SubAgent thread。第一次激活只读取 Provider 告警形成的初始 ExternalClaim、实体、时间窗和当前规范树图，自主提出代理日志与身份日志 Intent；Gateway 编译、预留预算并创建同轮 QueryAction 后返回 `WAITING_EXTERNAL`，激活让出。Worker 用冻结 QueryPlan 查询 Provider，实际结果形成 Receipt；屏障事件恢复同一 thread。第二次激活在 `REVIEWING` 规范化并提交事实，随后在 `PLANNING` 自主决定是否追加主机 B 文件活动查询。最终 `case-conclusion` 从已提交图中选链，Verifier 逐边通过并生成正式报告；隐藏真值只在终态后评分。整个路径没有预置轮次、查询、预期 observation_ref 或隐藏路径输入。
 
 恢复失败路径：若轮次事务已经提交但 SubAgent Checkpoint 保存失败，重复 Wakeup 可能创建两个激活候选。只有一个取得案件写租约；它从 PostgreSQL 发现输入 `state_version` 已推进并按幂等键读取既有提交，直接恢复后续阶段。另一个激活因版本冲突进入 `SUPERSEDED`。系统不重复建动作、不重复入图，也不依赖丢失的工作摘要恢复事实。
 
@@ -407,9 +409,10 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | `ProjectionOutbox` | commit_id、投影状态、重试 | 追加与状态更新 |
 | `WakeupEvent` | 外部终态、审批或恢复事件及去重键 | 持久化、至少一次消费、按版本去重 |
 | `RawObjectTombstone` | 摘要、删除时间、依据、Hold 结果 | 删除后保留 |
-| `ProviderBaselineVersion` | 数据集版本、catalog/query 能力、授权范围语义与隐藏评分材料引用 | 部署时冻结；运行固定 |
+| `ProviderBaselineVersion` | 数据集版本、catalog/query 能力、授权范围语义、provenance 与内容摘要 | 部署时冻结；运行固定；不含隐藏评分材料引用 |
 | `ProviderAlertDescriptor` | 告警引用、ExternalClaim、时间窗、初始实体和允许的数据源范围 | Provider catalog 不可变对象；创建 Case 的唯一输入来源 |
 | `EvaluationRun` | alert/case 映射、模型/Prompt/策略/预算配置、运行资格和评分状态 | 每次启动新建；配置不可变，状态单向 |
+| `EvaluationValidity` | provider-backed 资格、有效模型调用数、fallback/泄漏信号、配置一致性和指标资格 | 与 Case 业务终态正交；运行中更新、终态冻结 |
 | `CaseEvent` | Case 规范对象变化的脱敏引用、state_version、commit_id 和顺序游标 | 追加或由 Outbox 可重建；供 UI 恢复展示 |
 | `PostRunEvaluation` | 隐藏真值评分、效率/预算指标、有效性和运行引用 | 终态后生成；不得反向进入 Case |
 
@@ -427,6 +430,7 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 | `CASE_SCOPED` | 关键输入缺失、必需证据的所有能力不可用 | 案件 `BLOCKED`，保留已提交事实 |
 | `SYSTEM_CONSISTENCY` | 树图提交、预算账本或持久化不一致 | 本轮回滚，不提交部分事实，停止案件推进 |
 | `EVALUATION_INVALID` | 真实模型未配置、零有效模型调用、配置摘要漂移、隐藏真值泄漏检测失败 | 评测运行失败关闭且不计能力指标；不回退离线模型或旧报告 |
+| `PROVIDER_CONTRACT_VIOLATION` | baseline/plan/query 参数出现预置轮次、查询模板、预期 observation_ref、隐藏路径或 fallback | 在创建 QueryAction 前拒绝；评测标记无效，不尝试兼容或清洗后继续 |
 | `CATALOG_STALE` | 告警引用不存在、Provider baseline 版本变化或授权范围摘要不匹配 | 拒绝创建 Case，刷新目录后重新显式启动 |
 | `EVENT_STREAM_GAP` | UI 游标过期、事件缺口或精确 commit 快照暂不可用 | 停止增量渲染，显示数据更新中并以规范快照恢复；不合成事件 |
 
@@ -449,6 +453,8 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 15. Provider catalog/query 返回不得包含预期路径、策划轮次或隐藏真值字段。
 16. provider-backed 能力评测失败不得自动降级为离线协议模型。
 17. UI 中每个运行步骤必须能回到当前 EvaluationRun/Case 的规范事件或精确版本快照。
+18. provider-backed catalog、baseline、compiler input、QueryPlan 和 Provider query 参数不得包含预置 evidence round、预置查询、预期 observation_ref、隐藏路径或 offline fallback。
+19. ProviderBaselineVersion 的运行时可见内容不得引用或寻址隐藏评分材料；评分面通过独立部署配置定位真值。
 
 ### 恢复策略
 
@@ -495,7 +501,7 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 5. **投影与数据保护**：加入 Neo4j、Outbox、精确 commit fallback、KMS、留存和删除。
 6. **上线 Gate**：端到端验收、提示注入、权限、预算、恢复和原始访问审计全部通过。
 
-旧的 `dataset_round → curated frontier` 演示适配只保留在 offline 合同回归 profile，不得成为 provider-backed 能力评测或工作台默认路径。迁移首先并行保留旧 CI fixture，待新 Provider query contract 的能力评测通过后再从默认启动配置移除旧入口。
+旧的 `dataset_round → curated frontier` 演示适配只可作为隔离的 offline 合同回归 fixture；它不得被 provider-backed catalog、baseline、compiler、QueryWorker 或工作台入口引用，也不存在从 provider-backed 模式切换到该 fixture 的运行时 fallback。后续删除旧 fixture 属于独立实现任务，不在本合同前置提交中完成。
 
 不做旧系统数据迁移假设；如果现有 MVP 数据需要保留，应作为独立迁移任务，不允许直接复用旧表语义。
 
@@ -563,39 +569,31 @@ CREATED -> LEASED -> RUNNING -> YIELDED | COMPLETED | FAILED | SUPERSEDED
 mindmap
   root((通用第三方告警溯源 · DESIGN v0.4))
     ✅ Provider 基线
-      ✅ Catalog 提供版本化结构化告警
-      ✅ Query 只接受冻结且范围化的 QueryPlan
-      ✅ 固定数据不固定轮次 路径或答案
-    ✅ 职责与权力
-      ✅ 前端只经 Workbench Facade 访问后端
-      ✅ 模型只提交平台无关 Intent 和候选语义
-      ✅ 只有 QueryWorker 调用 Provider query
-      ✅ 确定性系统拥有编译 准入 提交与终态
-    ✅ 独立模型评测
-      ✅ 每次启动新 EvaluationRun Case 和 SubAgent thread
-      ✅ 运行固定模型 Prompt 策略 Provider 与预算版本
-      ✅ 真实模型失败关闭且不降级 offline
-    ✅ 模型驱动闭环
-      ✅ 当前树图驱动模型选择前沿与 Intent
-      ✅ Provider 查询形成新 Receipt
-      ✅ Receipt 审阅和原子 commit 驱动下一 Activation
-      ✅ ConclusionVerifier 允许后才形成结论
-    ✅ 真实动态工作台
-      ✅ 规范 CaseEvent 展示 Activation Round Query Receipt
-      ✅ 树图和报告按精确 commit 快照读取
-      ✅ 断线按游标恢复且合成事件数为零
-    ✅ 无泄漏评分
-      ✅ 隐藏真值只在 Post-run Evaluation Plane
-      ✅ 模型 Gateway compiler 与 Provider query 不可读取真值
-      ✅ offline 回归与 provider 能力指标完全分开
-    ⏸ 实现开放项
-      ⏸ Catalog Query 与事件传输协议在 IMPL 锁定
-      ⏸ 采样参数 重复次数 心跳与分页为可替换默认
+      ✅ Catalog 提供不可变结构化告警与授权范围
+      ✅ Query 只接受当前 Intent 编译出的冻结计划
+      ✅ 运行时基线不含隐藏评分材料
+    ✅ 自主调查闭环
+      ✅ 当前树图驱动模型提出 InvestigationIntent
+      ✅ 新 Receipt 驱动下一次模型决策
+      ✅ 确定性系统拥有执行 准入 提交与终态
+    ✅ Provider-backed 禁止项
+      ✅ 无预置 evidence round 或 curated frontier
+      ✅ 无预置查询或预编译 QueryPlan
+      ✅ 无预期 observation_ref 或隐藏路径
+      ✅ 无 offline fallback 或旧报告替代
+    ✅ 独立评测
+      ✅ 每次启动新 EvaluationRun Case 与 thread
+      ✅ Case 结果和 EvaluationValidity 正交
+      ✅ 隐藏真值只在运行后评分面
+    ✅ 真实展示
+      ✅ CaseEvent 仅含规范引用和版本
+      ✅ 树图与报告读取精确 commit 快照
+      ✅ 断线显示等待或错误 不合成进度
 ```
 
 ## Document Gate / 文档门
 
 - SPEC v0.4 的 Provider 目录、模型驱动闭环、独立评测、动态展示和失败关闭均有结构落点。
-- D-061 已确认 Workbench、Provider catalog/query、模型、QueryWorker、确定性系统和隐藏评分面的权力边界。
-- 剩余事项仅为 Catalog/Query/事件协议与可逆配置默认值，不改变产品行为或安全边界。
-- 候选状态：`draft`；等待用户确认本收敛图后更新为 `approved-for-implementation` 并进入 IMPL v0.4。
+- D-061/D-062 已确认 Workbench、Provider catalog/query、模型、QueryWorker、确定性系统、隐藏评分面和 provider-backed 禁止项。
+- 正常路径与 Provider 合同违规失败路径均已走通；剩余事项仅为后续业务实现，不改变产品行为或安全边界。
+- 用户于 2026-08-13 确认本收敛图；状态：`approved-for-implementation`。

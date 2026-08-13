@@ -1,0 +1,241 @@
+{
+  "$defs": {
+    "EntityType": {
+      "enum": [
+        "HOST",
+        "ACCOUNT",
+        "IP",
+        "DOMAIN",
+        "URL",
+        "FILE",
+        "PROCESS",
+        "CLOUD_RESOURCE"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "ProviderExternalClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "maxProperties": 100,
+          "title": "Attributes",
+          "type": "object"
+        },
+        "claim_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Claim Ref",
+          "type": "string"
+        },
+        "claim_type": {
+          "minLength": 1,
+          "title": "Claim Type",
+          "type": "string"
+        },
+        "occurred_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occurred At"
+        },
+        "summary": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_ref",
+        "claim_type",
+        "title",
+        "summary"
+      ],
+      "title": "ProviderExternalClaim",
+      "type": "object"
+    },
+    "TargetEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_value": {
+          "minLength": 1,
+          "title": "Canonical Value",
+          "type": "string"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/EntityType"
+        },
+        "source_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Source Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_type",
+        "canonical_value",
+        "source_ref"
+      ],
+      "title": "TargetEntity",
+      "type": "object"
+    },
+    "TimeRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeRange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The only Provider catalog object from which a provider-backed Case may start.",
+  "properties": {
+    "alert_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Alert Ref",
+      "type": "string"
+    },
+    "alert_version": {
+      "minLength": 1,
+      "title": "Alert Version",
+      "type": "string"
+    },
+    "allowed_capability_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Allowed Capability Refs",
+      "type": "array"
+    },
+    "allowed_data_source_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Allowed Data Source Refs",
+      "type": "array"
+    },
+    "allowed_fields": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 1000,
+      "title": "Allowed Fields",
+      "type": "array"
+    },
+    "allowed_time_range": {
+      "$ref": "#/$defs/TimeRange"
+    },
+    "contract_version": {
+      "const": "provider-alert-descriptor.v1",
+      "default": "provider-alert-descriptor.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "descriptor_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Descriptor Digest",
+      "type": "string"
+    },
+    "external_claim": {
+      "$ref": "#/$defs/ProviderExternalClaim"
+    },
+    "initial_entities": {
+      "items": {
+        "$ref": "#/$defs/TargetEntity"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Initial Entities",
+      "type": "array"
+    },
+    "known_coverage_limits": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Known Coverage Limits",
+      "type": "array"
+    },
+    "provider_baseline_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Provider Baseline Ref",
+      "type": "string"
+    },
+    "severity": {
+      "minLength": 1,
+      "title": "Severity",
+      "type": "string"
+    },
+    "source_instance_ref": {
+      "format": "uuid",
+      "title": "Source Instance Ref",
+      "type": "string"
+    },
+    "status": {
+      "minLength": 1,
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "provider_baseline_ref",
+    "alert_ref",
+    "alert_version",
+    "descriptor_digest",
+    "source_instance_ref",
+    "status",
+    "severity",
+    "external_claim",
+    "allowed_time_range",
+    "initial_entities",
+    "allowed_data_source_refs",
+    "allowed_capability_refs"
+  ],
+  "title": "ProviderAlertDescriptor",
+  "type": "object"
+}

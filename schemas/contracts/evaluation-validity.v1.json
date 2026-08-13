@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "EvaluationInvalidReason": {
+      "enum": [
+        "MODEL_CONFIGURATION_MISSING",
+        "MODEL_CALL_ZERO",
+        "MODEL_PROVIDER_FAILED",
+        "OFFLINE_FALLBACK_ATTEMPTED",
+        "HIDDEN_TRUTH_EXPOSED",
+        "CONFIGURATION_DRIFT",
+        "BASELINE_UNAVAILABLE",
+        "TRACE_INCOMPLETE"
+      ],
+      "title": "EvaluationInvalidReason",
+      "type": "string"
+    },
+    "EvaluationValidityStatus": {
+      "enum": [
+        "PENDING",
+        "VALID",
+        "INVALID"
+      ],
+      "title": "EvaluationValidityStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "configuration_digest_matches": {
+      "title": "Configuration Digest Matches",
+      "type": "boolean"
+    },
+    "contract_version": {
+      "const": "evaluation-validity.v1",
+      "default": "evaluation-validity.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "eligible_for_capability_metrics": {
+      "title": "Eligible For Capability Metrics",
+      "type": "boolean"
+    },
+    "hidden_truth_exposed": {
+      "title": "Hidden Truth Exposed",
+      "type": "boolean"
+    },
+    "offline_fallback_used": {
+      "title": "Offline Fallback Used",
+      "type": "boolean"
+    },
+    "provider_backed": {
+      "title": "Provider Backed",
+      "type": "boolean"
+    },
+    "reason_codes": {
+      "items": {
+        "$ref": "#/$defs/EvaluationInvalidReason"
+      },
+      "maxItems": 20,
+      "title": "Reason Codes",
+      "type": "array"
+    },
+    "status": {
+      "$ref": "#/$defs/EvaluationValidityStatus"
+    },
+    "valid_model_invocation_count": {
+      "minimum": 0,
+      "title": "Valid Model Invocation Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "status",
+    "provider_backed",
+    "valid_model_invocation_count",
+    "offline_fallback_used",
+    "hidden_truth_exposed",
+    "configuration_digest_matches",
+    "eligible_for_capability_metrics"
+  ],
+  "title": "EvaluationValidity",
+  "type": "object"
+}

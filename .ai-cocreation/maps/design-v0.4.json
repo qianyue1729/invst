@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "artifact": "design",
-  "status": "candidate",
+  "status": "converged",
   "title": "通用第三方告警溯源",
   "version": "0.4",
   "branches": [
@@ -9,64 +9,46 @@
       "label": "Provider 基线",
       "status": "confirmed",
       "children": [
-        {"label": "Catalog 提供版本化结构化告警", "status": "confirmed", "children": []},
-        {"label": "Query 只接受冻结且范围化的 QueryPlan", "status": "confirmed", "children": []},
-        {"label": "固定数据不固定轮次 路径或答案", "status": "confirmed", "children": []}
+        {"label": "Catalog 提供不可变结构化告警与授权范围", "status": "confirmed", "children": []},
+        {"label": "Query 只接受当前 Intent 编译出的冻结计划", "status": "confirmed", "children": []},
+        {"label": "运行时基线不含隐藏评分材料", "status": "confirmed", "children": []}
       ]
     },
     {
-      "label": "职责与权力",
+      "label": "自主调查闭环",
       "status": "confirmed",
       "children": [
-        {"label": "前端只经 Workbench Facade 访问后端", "status": "confirmed", "children": []},
-        {"label": "模型只提交平台无关 Intent 和候选语义", "status": "confirmed", "children": []},
-        {"label": "只有 QueryWorker 调用 Provider query", "status": "confirmed", "children": []},
-        {"label": "确定性系统拥有编译 准入 提交与终态", "status": "confirmed", "children": []}
+        {"label": "当前树图驱动模型提出 InvestigationIntent", "status": "confirmed", "children": []},
+        {"label": "新 Receipt 驱动下一次模型决策", "status": "confirmed", "children": []},
+        {"label": "确定性系统拥有执行 准入 提交与终态", "status": "confirmed", "children": []}
       ]
     },
     {
-      "label": "独立模型评测",
+      "label": "Provider-backed 禁止项",
       "status": "confirmed",
       "children": [
-        {"label": "每次启动新 EvaluationRun Case 和 SubAgent thread", "status": "confirmed", "children": []},
-        {"label": "运行固定模型 Prompt 策略 Provider 与预算版本", "status": "confirmed", "children": []},
-        {"label": "真实模型失败关闭且不降级 offline", "status": "confirmed", "children": []}
+        {"label": "无预置 evidence round 或 curated frontier", "status": "confirmed", "children": []},
+        {"label": "无预置查询或预编译 QueryPlan", "status": "confirmed", "children": []},
+        {"label": "无预期 observation_ref 或隐藏路径", "status": "confirmed", "children": []},
+        {"label": "无 offline fallback 或旧报告替代", "status": "confirmed", "children": []}
       ]
     },
     {
-      "label": "模型驱动闭环",
+      "label": "独立评测",
       "status": "confirmed",
       "children": [
-        {"label": "当前树图驱动模型选择前沿与 Intent", "status": "confirmed", "children": []},
-        {"label": "Provider 查询形成新 Receipt", "status": "confirmed", "children": []},
-        {"label": "Receipt 审阅和原子 commit 驱动下一 Activation", "status": "confirmed", "children": []},
-        {"label": "ConclusionVerifier 允许后才形成结论", "status": "confirmed", "children": []}
+        {"label": "每次启动新 EvaluationRun Case 与 thread", "status": "confirmed", "children": []},
+        {"label": "Case 结果和 EvaluationValidity 正交", "status": "confirmed", "children": []},
+        {"label": "隐藏真值只在运行后评分面", "status": "confirmed", "children": []}
       ]
     },
     {
-      "label": "真实动态工作台",
+      "label": "真实展示",
       "status": "confirmed",
       "children": [
-        {"label": "规范 CaseEvent 展示 Activation Round Query Receipt", "status": "confirmed", "children": []},
-        {"label": "树图和报告按精确 commit 快照读取", "status": "confirmed", "children": []},
-        {"label": "断线按游标恢复且合成事件数为零", "status": "confirmed", "children": []}
-      ]
-    },
-    {
-      "label": "无泄漏评分",
-      "status": "confirmed",
-      "children": [
-        {"label": "隐藏真值只在 Post-run Evaluation Plane", "status": "confirmed", "children": []},
-        {"label": "模型 Gateway compiler 与 Provider query 不可读取真值", "status": "confirmed", "children": []},
-        {"label": "offline 回归与 provider 能力指标完全分开", "status": "confirmed", "children": []}
-      ]
-    },
-    {
-      "label": "实现开放项",
-      "status": "deferred",
-      "children": [
-        {"label": "Catalog Query 与事件传输协议在 IMPL 锁定", "status": "deferred", "children": []},
-        {"label": "采样参数 重复次数 心跳与分页为可替换默认", "status": "deferred", "children": []}
+        {"label": "CaseEvent 仅含规范引用和版本", "status": "confirmed", "children": []},
+        {"label": "树图与报告读取精确 commit 快照", "status": "confirmed", "children": []},
+        {"label": "断线显示等待或错误 不合成进度", "status": "confirmed", "children": []}
       ]
     }
   ]

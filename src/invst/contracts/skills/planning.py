@@ -58,6 +58,7 @@ class NarrowingClaim(ContractModel):
 
 
 class InvestigationIntent(ContractModel):
+    contract_version: Literal["investigation-intent.v1"] = "investigation-intent.v1"
     client_ref: OpaqueRef
     gap_ref: UUID
     target_entities: list[TargetEntity] = Field(min_length=1, max_length=100)

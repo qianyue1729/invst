@@ -1,0 +1,493 @@
+{
+  "$defs": {
+    "AssetMode": {
+      "enum": [
+        "APPROVED",
+        "CANDIDATE"
+      ],
+      "title": "AssetMode",
+      "type": "string"
+    },
+    "CollectionScope": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "title": "End",
+          "type": "string"
+        },
+        "entities": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Entities",
+          "type": "array"
+        },
+        "fields": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "title": "Fields",
+          "type": "array"
+        },
+        "max_results": {
+          "minimum": 0,
+          "title": "Max Results",
+          "type": "integer"
+        },
+        "start": {
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entities",
+        "start",
+        "end",
+        "fields",
+        "max_results"
+      ],
+      "title": "CollectionScope",
+      "type": "object"
+    },
+    "CompilerAssetRef": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssetMode"
+        },
+        "version_or_digest": {
+          "minLength": 1,
+          "title": "Version Or Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "version_or_digest"
+      ],
+      "title": "CompilerAssetRef",
+      "type": "object"
+    },
+    "EstimatedUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "calls": {
+          "minimum": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "cost_units": {
+          "minimum": 0,
+          "title": "Cost Units",
+          "type": "integer"
+        },
+        "rows": {
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "rows",
+        "bytes",
+        "cost_units"
+      ],
+      "title": "EstimatedUsage",
+      "type": "object"
+    },
+    "ExpectedResultContract": {
+      "additionalProperties": false,
+      "properties": {
+        "record_paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Record Paths",
+          "type": "array"
+        },
+        "schema_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Schema Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_paths",
+        "schema_ref"
+      ],
+      "title": "ExpectedResultContract",
+      "type": "object"
+    },
+    "FrozenProviderQueryPlan": {
+      "additionalProperties": false,
+      "description": "Intent-derived, scope-bound plan accepted by a provider-backed QueryWorker.",
+      "properties": {
+        "alert_descriptor_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Alert Descriptor Digest",
+          "type": "string"
+        },
+        "alert_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Alert Ref",
+          "type": "string"
+        },
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "asset_ref": {
+          "$ref": "#/$defs/CompilerAssetRef"
+        },
+        "authorized_scope_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Authorized Scope Digest",
+          "type": "string"
+        },
+        "capability_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Capability Ref",
+          "type": "string"
+        },
+        "collection_scope": {
+          "$ref": "#/$defs/CollectionScope"
+        },
+        "compiler_version": {
+          "minLength": 1,
+          "title": "Compiler Version",
+          "type": "string"
+        },
+        "contract_version": {
+          "const": "frozen-provider-query-plan.v1",
+          "default": "frozen-provider-query-plan.v1",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "estimated_usage": {
+          "$ref": "#/$defs/EstimatedUsage"
+        },
+        "expected_result_contract": {
+          "$ref": "#/$defs/ExpectedResultContract"
+        },
+        "intent_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Intent Digest",
+          "type": "string"
+        },
+        "intent_ref": {
+          "format": "uuid",
+          "title": "Intent Ref",
+          "type": "string"
+        },
+        "plan_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Plan Digest",
+          "type": "string"
+        },
+        "plan_id": {
+          "format": "uuid",
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "provider_baseline_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Provider Baseline Ref",
+          "type": "string"
+        },
+        "read_only_proof": {
+          "$ref": "#/$defs/ReadOnlyProof"
+        },
+        "schema_fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Schema Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id",
+        "intent_ref",
+        "intent_digest",
+        "provider_baseline_ref",
+        "alert_ref",
+        "alert_descriptor_digest",
+        "authorized_scope_digest",
+        "asset_ref",
+        "capability_ref",
+        "schema_fingerprint",
+        "read_only_proof",
+        "arguments",
+        "collection_scope",
+        "expected_result_contract",
+        "estimated_usage",
+        "compiler_version",
+        "plan_digest"
+      ],
+      "title": "FrozenProviderQueryPlan",
+      "type": "object"
+    },
+    "IntentCompilationKind": {
+      "enum": [
+        "COMPILED",
+        "REFINE"
+      ],
+      "title": "IntentCompilationKind",
+      "type": "string"
+    },
+    "IntentRefinement": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_index": {
+          "minimum": 1,
+          "title": "Attempt Index",
+          "type": "integer"
+        },
+        "code": {
+          "enum": [
+            "BUDGET_CALLS",
+            "BUDGET_ROWS",
+            "BUDGET_COST",
+            "TIME_WINDOW",
+            "PERMISSION",
+            "RETENTION",
+            "CAPABILITY_UNMAPPED",
+            "SCHEMA_DRIFT",
+            "UNCOMPILABLE",
+            "NON_MONOTONIC_REFINEMENT"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "feedback_id": {
+          "format": "uuid",
+          "title": "Feedback Id",
+          "type": "string"
+        },
+        "intent_ref": {
+          "format": "uuid",
+          "title": "Intent Ref",
+          "type": "string"
+        },
+        "must_not_widen": {
+          "items": {
+            "enum": [
+              "TIME",
+              "ENTITIES",
+              "FIELDS",
+              "RESULT_SCALE"
+            ],
+            "type": "string"
+          },
+          "title": "Must Not Widen",
+          "type": "array"
+        },
+        "parent_comparison_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Parent Comparison Digest",
+          "type": "string"
+        },
+        "required_narrowing": {
+          "items": {
+            "enum": [
+              "TIME",
+              "ENTITIES",
+              "FIELDS",
+              "RESULT_SCALE"
+            ],
+            "type": "string"
+          },
+          "title": "Required Narrowing",
+          "type": "array"
+        },
+        "violations": {
+          "items": {
+            "$ref": "#/$defs/RefinementViolation"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Violations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "feedback_id",
+        "intent_ref",
+        "code",
+        "violations",
+        "required_narrowing",
+        "must_not_widen",
+        "parent_comparison_digest",
+        "attempt_index"
+      ],
+      "title": "IntentRefinement",
+      "type": "object"
+    },
+    "IntentRefinementFeedback": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "const": "intent-refinement-feedback.v1",
+          "default": "intent-refinement-feedback.v1",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "feedback": {
+          "$ref": "#/$defs/IntentRefinement"
+        },
+        "kind": {
+          "const": "REFINE",
+          "default": "REFINE",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feedback"
+      ],
+      "title": "IntentRefinementFeedback",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "ReadOnlyProof": {
+      "additionalProperties": false,
+      "properties": {
+        "declaration_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Declaration Ref",
+          "type": "string"
+        },
+        "verdict": {
+          "const": "VERIFIED",
+          "default": "VERIFIED",
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "declaration_ref"
+      ],
+      "title": "ReadOnlyProof",
+      "type": "object"
+    },
+    "RefinementViolation": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Allowed",
+          "type": "object"
+        },
+        "dimension": {
+          "enum": [
+            "TIME",
+            "ENTITIES",
+            "FIELDS",
+            "RESULT_SCALE",
+            "CAPABILITY"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "requested": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Requested",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dimension",
+        "requested",
+        "allowed"
+      ],
+      "title": "RefinementViolation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "compiler_version": {
+      "minLength": 1,
+      "title": "Compiler Version",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "intent-compilation-result.v1",
+      "default": "intent-compilation-result.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "frozen_query_plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FrozenProviderQueryPlan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "input_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Input Digest",
+      "type": "string"
+    },
+    "intent_ref": {
+      "format": "uuid",
+      "title": "Intent Ref",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/IntentCompilationKind"
+    },
+    "refinement_feedback": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IntentRefinementFeedback"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "result_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Result Digest",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "intent_ref",
+    "compiler_version",
+    "input_digest",
+    "result_digest"
+  ],
+  "title": "IntentCompilationResult",
+  "type": "object"
+}

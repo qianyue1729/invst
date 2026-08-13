@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "ProviderBaselineStatus": {
+      "enum": [
+        "DEPLOYED",
+        "RETIRED"
+      ],
+      "title": "ProviderBaselineStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Runtime-visible immutable Provider baseline; scoring truth is deliberately absent.",
+  "properties": {
+    "capability_snapshot_ref": {
+      "format": "uuid",
+      "title": "Capability Snapshot Ref",
+      "type": "string"
+    },
+    "catalog_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Catalog Digest",
+      "type": "string"
+    },
+    "catalog_version": {
+      "minLength": 1,
+      "title": "Catalog Version",
+      "type": "string"
+    },
+    "content_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Digest",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "provider-baseline-version.v1",
+      "default": "provider-baseline-version.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "dataset_id": {
+      "minLength": 1,
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "dataset_version": {
+      "minLength": 1,
+      "title": "Dataset Version",
+      "type": "string"
+    },
+    "provenance_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Provenance Refs",
+      "type": "array"
+    },
+    "provider_baseline_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Provider Baseline Ref",
+      "type": "string"
+    },
+    "provider_id": {
+      "minLength": 1,
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "query_capability_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Query Capability Refs",
+      "type": "array"
+    },
+    "query_contract_version": {
+      "minLength": 1,
+      "title": "Query Contract Version",
+      "type": "string"
+    },
+    "read_only": {
+      "const": true,
+      "default": true,
+      "title": "Read Only",
+      "type": "boolean"
+    },
+    "scope_semantics_version": {
+      "minLength": 1,
+      "title": "Scope Semantics Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ProviderBaselineStatus"
+    }
+  },
+  "required": [
+    "provider_baseline_ref",
+    "provider_id",
+    "dataset_id",
+    "dataset_version",
+    "catalog_version",
+    "query_contract_version",
+    "catalog_digest",
+    "capability_snapshot_ref",
+    "query_capability_refs",
+    "scope_semantics_version",
+    "status",
+    "content_digest"
+  ],
+  "title": "ProviderBaselineVersion",
+  "type": "object"
+}

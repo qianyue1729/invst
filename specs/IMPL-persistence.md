@@ -1,15 +1,15 @@
 ---
 title: 数据与持久化对象实现合同
 artifact: IMPL-PACK
-version: "0.3"
+version: "0.4"
 status: approved-for-tasking
-date: 2026-08-10
+date: 2026-08-13
 parent: IMPL.md
 ---
 
 # IMPL Persistence：规范状态、投影、原始对象与审计
 
-本文定义首版物理对象边界。命名可在迁移中做机械调整，但主键、唯一约束、不可变性、事务和来源关系不得改变。
+本文定义首版物理对象边界。命名可在迁移中做机械调整，但主键、唯一约束、不可变性、事务和来源关系不得改变。v0.4 新增对象先由共享 Pydantic/JSON Schema 合同冻结；本次合同前置提交不新增迁移、Repository 或数据库业务逻辑。
 
 ## 1. 存储角色
 
@@ -32,6 +32,7 @@ parent: IMPL.md
 - `invst_governance`：审核、决定、原始访问、Hold、删除墓碑；
 - `invst_projection`：Neo4j Outbox 和 watermark；
 - `invst_audit`：不可变关键审计；
+- `invst_evaluation`：Provider baseline/alert 摘要、EvaluationRun、Validity 与 CaseEvent；
 - `langgraph`：官方 Postgres checkpointer 自有表，应用代码不直接修改。
 
 所有时间使用 `timestamptz`，所有业务 ID 使用 UUIDv7 或同等可排序 UUID，内容摘要使用 `sha256` 小写十六进制并有长度约束，枚举使用文本 + CHECK（避免 PostgreSQL enum 迁移锁定）。
@@ -77,6 +78,16 @@ parent: IMPL.md
 | `status` | `CURRENT|SUPERSEDED|INVALID` |
 
 `capability_tool_schema` 以 `(snapshot_id, capability_ref)` 为 PK，保存规范 JSON Schema、描述、只读声明、Schema 子指纹与大小。快照不可原地改 Schema；漂移创建新快照。
+
+### 3.4 Provider 与评测对象（v0.4 后续迁移合同）
+
+- `invst_evaluation.provider_baseline_version`：以 `provider_baseline_ref` 唯一，保存 Provider/dataset/catalog/query contract 版本、catalog/capability/scope/content digest、只读状态和 provenance refs；运行时行不得含隐藏评分材料 locator。
+- `invst_evaluation.provider_alert_descriptor`：以 `(provider_baseline_ref, alert_ref, alert_version)` 唯一，保存 descriptor digest、ExternalClaim、授权时间窗、初始实体、数据源/capability/field scope 与 coverage limits；不可变。
+- `invst_evaluation.evaluation_run`：每次显式启动新建，`evaluation_run_id`、`task_id`、`case_id` 均唯一；固定模型、Prompt、策略、资产、能力、预算、采样和 configuration digest；同告警可拥有多个不同 case/run。
+- `invst_evaluation.evaluation_validity`：与 run 一对一，保存 `PENDING|VALID|INVALID`、有效模型调用数、fallback/泄漏/配置一致性和指标资格；终态后不可覆盖，只能以新 revision 更正审计错误。
+- `invst_evaluation.case_event`：`(case_id, sequence)` 与 `event_id` 唯一，保存 event kind、run/case、state/commit/phase/lifecycle、subject/related refs、状态码和 event digest；不含 arbitrary payload、raw content、messages 或 reasoning。
+
+隐藏评分材料属于 Evaluation Plane 的独立部署配置与评分制品存储，不与上述运行表建立模型/Gateway/Provider 可遍历的 FK 或 locator 字段。
 
 ## 4. 资产对象
 
@@ -205,7 +216,9 @@ SOPDecision 是模型选择与确定性结果的不可变审计，不是独立�
 |---|---|
 | `case_id` | PK；与 runtime thread ID 分离 |
 | `deployment_id` | FK |
-| `alert_external_ref`, `alert_source_instance_id` | 非空；组合唯一防重复启动 |
+| `evaluation_run_id` | provider-backed 时 UNIQUE/FK；每次显式运行不同 |
+| `provider_baseline_ref`, `alert_external_ref`, `alert_descriptor_digest` | provider-backed 时非空；同告警允许多个 Case，不设告警级唯一约束 |
+| `alert_source_instance_id` | 从 descriptor 的授权数据源解析；非空 |
 | `asset_mode` | `APPROVED|CANDIDATE` |
 | `asset_bundle_version_id` | APPROVED 时非空且终态前不可改 |
 | `candidate_id` | CANDIDATE 时非空；只固定对象身份，不固定内容 |
@@ -284,7 +297,7 @@ SOPDecision 是模型选择与确定性结果的不可变审计，不是独立�
 
 ### 7.1 `invst_query.investigation_intent`
 
-保存模型结构化 Intent、gap、父 Intent、收敛序号、模型调用引用、规范摘要与状态。Intent 不可变；修正创建新行。
+保存共享 `InvestigationIntent`、gap、父 Intent、收敛序号、模型调用引用、规范摘要与状态。Intent 不可变；修正创建新行。
 
 唯一约束：`(case_id, round_id, client_ref, model_invocation_id)`。状态：`PROPOSED|COMPILED|REFINE_REQUIRED|UNCOMPILABLE|BUDGET_EXHAUSTED`。
 
@@ -297,7 +310,7 @@ SOPDecision 是模型选择与确定性结果的不可变审计，不是独立�
 | `asset_version_or_candidate_digest` | 非空 |
 | `capability_snapshot_id`, `budget_view_digest` | 非空 |
 | `result_kind` | `COMPILED|REFINE` |
-| `query_plan_json`, `feedback_json` | one-of |
+| `compilation_result_json` | 共享 `IntentCompilationResult`；COMPILED/REFINE 严格 one-of |
 | `result_digest`, `effect_key` | UNIQUE |
 | `created_at` | immutable |
 
@@ -308,7 +321,7 @@ SOPDecision 是模型选择与确定性结果的不可变审计，不是独立�
 | `action_id` | PK |
 | `case_id`, `round_id`, `intent_id`, `compile_id` | FK |
 | `logical_idempotency_key` | UNIQUE |
-| `query_plan_json`, `plan_digest`, `schema_fingerprint` | 冻结 |
+| `frozen_provider_query_plan_json`, `plan_digest`, `schema_fingerprint` | 共享 `FrozenProviderQueryPlan`；冻结 |
 | `reservation_id` | UNIQUE/FK |
 | `state` | `RESERVED|READY|LEASED|SUCCEEDED|EMPTY|FAILED|BLOCKED|CANCELLED` |
 | `canonical_receipt_id` | 首个有效成功；只允许 NULL -> value |
@@ -316,7 +329,7 @@ SOPDecision 是模型选择与确定性结果的不可变审计，不是独立�
 | `attempt_count`, `max_attempts` | CHECK |
 | `error_scope`, `error_code` | 条件字段 |
 
-`query_plan_json`、plan digest、intent、compile 和预算预留创建后不得改。
+`frozen_provider_query_plan_json`、plan digest、intent、compile 和预算预留创建后不得改。provider-backed plan 必须绑定 baseline/alert descriptor/authorized scope digest；递归禁止项校验未通过时不得写本表。
 
 ### 7.4 `invst_query.query_attempt`
 
@@ -424,6 +437,7 @@ SubAgent wrapper state 只允许：
 ```json
 {
   "case_id": "uuid",
+  "evaluation_run_id": "uuid-or-null",
   "dispatch_id": "uuid",
   "subagent_thread_id": "uuid",
   "last_activation_id": "uuid-or-null",
@@ -513,7 +527,7 @@ sanitize working summary and checkpoint only wrapper refs
 
 | TX | 原子内容 | 跨系统处理 |
 |---|---|---|
-| TX-01 Dispatch + Case bootstrap | AgentDispatch、Case、固定资产/自治策略、初始树图、commit 0、初始 Claim、CASE_STARTED Wakeup、审计 | Supervisor/Checkpoint 失败靠 start_effect_key 恢复 |
+| TX-01 Dispatch + Case bootstrap | provider-backed 时锁定 descriptor/baseline digest；新建 EvaluationRun、AgentDispatch、Case、固定资产/自治策略、初始树图、commit 0、初始 Claim、CASE_STARTED Wakeup、审计 | Supervisor/Checkpoint 失败靠 start_effect_key 恢复；重新评测使用新 key/run/case |
 | TX-A1 Activation claim | Wakeup 租约、case 单写租约、AgentActivation、Dispatch runtime status | run 启动失败释放/过期后重领 |
 | TX-A2 SOP action | state_version CAS、SOPDecision、领域动作、case phase/version、审计、必要 Wakeup/Outbox | 外部网络调用不得放入本事务 |
 | TX-A3 Activation finish | Activation 终态、租约释放、Dispatch 投影、净化摘要 digest | wrapper Checkpoint 失败不回滚业务状态 |
@@ -532,6 +546,9 @@ sanitize working summary and checkpoint only wrapper refs
 至少创建：
 
 - `agent_dispatch(task_id)`、`agent_dispatch(subagent_thread_id)` unique；
+- `evaluation_run(task_id)`、`evaluation_run(case_id)` unique；`evaluation_run(provider_baseline_ref, alert_ref, created_at)` 非唯一检索；
+- `provider_alert_descriptor(provider_baseline_ref, alert_ref, alert_version)` unique；
+- `case_event(case_id, sequence)`、`case_event(event_id)` unique；
 - `agent_activation(case_id) WHERE state IN ('LEASED','RUNNING')` partial unique；
 - `agent_activation(case_id, started_at)`；
 - `wakeup_event(dedupe_key)` unique 与 `(state, lease_expires_at)` partial index；
@@ -571,5 +588,9 @@ sanitize working summary and checkpoint only wrapper refs
 13. 每个 ACCEPTED SOPDecision 的 output state version 与对应业务 effect 存在且连续；
 14. AgentWorkingSummary 不含 raw handle 正文、对象 locator、密钥、凭据或不存在的规范引用；
 15. Case 固定的 AutonomyPolicy 与 Prompt/phase contract 版本存在且未在活动案件中被替换。
+16. Provider-backed Case 的 baseline/alert/descriptor digest 与其 EvaluationRun、bootstrap Claim 和授权范围一致。
+17. FrozenProviderQueryPlan 的 intent/baseline/alert/scope digest 与 QueryAction 所属 Case 一致，且 JSON 不含 v0.4 禁止键。
+18. `EvaluationValidity=VALID` 时存在至少一个有效 provider-backed model invocation，且没有 fallback、配置漂移或隐藏真值泄漏事件。
+19. CaseEvent sequence 连续、引用对象属于同一 run/case，event JSON 不含 raw payload、messages 或 reasoning。
 
-检查发现 1、3、4、5、8、11、13 或 15 时创建 `SYSTEM_CONSISTENCY` 事件并停止受影响案件自动推进；不得自动改写规范事实。第 14 项失败时清空工作摘要并记录安全事件，因为摘要不是规范事实。
+检查发现 1、3、4、5、8、11、13、15、16 或 17 时创建 `SYSTEM_CONSISTENCY` 事件并停止受影响案件自动推进；不得自动改写规范事实。第 14 项失败时清空工作摘要并记录安全事件，因为摘要不是规范事实。第 18 或 19 项失败时把 EvaluationRun 标为无效并停止能力指标/增量 UI 投影，不反向改写 Case 事实。

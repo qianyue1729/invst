@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "CaseEventKind": {
+      "enum": [
+        "CASE_CREATED",
+        "ACTIVATION",
+        "SOP_DECISION",
+        "ROUND",
+        "QUERY_ACTION",
+        "QUERY_ATTEMPT",
+        "RECEIPT",
+        "WAKEUP",
+        "EVIDENCE_REVIEW",
+        "TREE_GRAPH_COMMIT",
+        "CONCLUSION_ATTEMPT",
+        "REPORT",
+        "WAITING",
+        "ERROR"
+      ],
+      "title": "CaseEventKind",
+      "type": "string"
+    },
+    "LifecycleStatus": {
+      "enum": [
+        "CREATED",
+        "RUNNING",
+        "WAITING_EXTERNAL",
+        "WAITING_HUMAN",
+        "TERMINAL"
+      ],
+      "title": "LifecycleStatus",
+      "type": "string"
+    },
+    "SopPhase": {
+      "enum": [
+        "BOOTSTRAP",
+        "ADAPTING",
+        "PLANNING",
+        "QUERYING",
+        "REVIEWING",
+        "CONCLUDING",
+        "VERIFYING",
+        "TERMINAL"
+      ],
+      "title": "SopPhase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Append-only UI event containing references, never raw evidence or reasoning payloads.",
+  "properties": {
+    "case_id": {
+      "format": "uuid",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "commit_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Commit Id"
+    },
+    "contract_version": {
+      "const": "case-event.v1",
+      "default": "case-event.v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "evaluation_run_id": {
+      "format": "uuid",
+      "title": "Evaluation Run Id",
+      "type": "string"
+    },
+    "event_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Event Digest",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/CaseEventKind"
+    },
+    "lifecycle_status": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LifecycleStatus"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "phase": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SopPhase"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "related_refs": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Related Refs",
+      "type": "array"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "state_version": {
+      "minimum": 0,
+      "title": "State Version",
+      "type": "integer"
+    },
+    "status_code": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Status Code"
+    },
+    "subject_ref": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Subject Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "evaluation_run_id",
+    "case_id",
+    "sequence",
+    "kind",
+    "occurred_at",
+    "state_version",
+    "subject_ref",
+    "event_digest"
+  ],
+  "title": "CaseEvent",
+  "type": "object"
+}
