@@ -184,7 +184,7 @@ def test_demo_runtime_runs_frontier_driven_receipt_backed_deep_agent_rounds(
     assert "/investigation/multiround-trace.json" in runtime.ui_files(result)
 
 
-def test_dedale_case_is_discovered_only_from_real_partition_queries(
+def test_dedale_cannot_fall_back_to_offline_hidden_rounds(
     postgres_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifest = (
@@ -199,60 +199,13 @@ def test_dedale_case_is_discovered_only_from_real_partition_queries(
         pytest.skip("local DEDALE partitions are not installed")
     monkeypatch.setenv("INVST_DEMO_SCENARIO", DEDALE_SCENARIO_ID)
     monkeypatch.setenv("INVST_DEDALE_SCAN_BYTES", str(64 * 1024 * 1024))
-    runtime = PublicDatasetDemoRuntime(
-        dsn=postgres_dsn,
-        model=OfflineDemoChatModel(),
-        provider_key="offlinedemochatmodel:invst-offline-demo",
-        project_root=PROJECT_ROOT,
-    )
-
-    result = runtime.investigate(
-        thread_id=f"dedale-real-query-{uuid4()}",
-        user_question="reconstruct the CLIENT1 to internalserver transfer path from raw logs",
-    )
-
-    assert result.report.result.value == "SUCCEEDED"
-    assert [item.display_value for item in result.report.main_path.entities] == [
-        "CLIENT1.breach.local",
-        "ssh.exe",
-        "172.16.0.2",
-        "INTERNALSERVER",
-        "scp",
-    ]
-    assert result.committed_rounds == 3
-    assert len(runtime.readonly_provider.scan_history) == 3
-    first_filters = runtime.readonly_provider.scan_history[0]["filters"]
-    assert all(
-        first_filters[name]
-        for name in ("hosts", "ips", "processes", "usernames", "event_types")
-    )
-    actions = [
-        row
-        for row in runtime.repository.rows("invst_query.query_action")
-        if row["case_id"] == result.case_id
-    ]
-    assert len(actions) == 3
-    assert all("field_query" in row["query_plan_json"]["arguments"] for row in actions)
-    assert all("dataset_round" not in row["query_plan_json"]["arguments"] for row in actions)
-
-    returned_refs: set[str] = set()
-    rendered_records = ""
-    for receipt in result.receipts:
-        records = json.loads(
-            runtime.object_store.get_internal(str(receipt["internal_object_locator"]))
+    with pytest.raises(RuntimeError, match=r"DEDALE.*provider-backed runtime"):
+        PublicDatasetDemoRuntime(
+            dsn=postgres_dsn,
+            model=OfflineDemoChatModel(),
+            provider_key="offlinedemochatmodel:invst-offline-demo",
+            project_root=PROJECT_ROOT,
         )
-        assert records
-        returned_refs.update(str(item["observation_ref"]) for item in records)
-        rendered_records += json.dumps(records, ensure_ascii=False).lower()
-    assert returned_refs == set(runtime.dataset.conclusion["fact_refs"])
-    assert "fact:dedale:" not in rendered_records
-    assert "malicious_events_class" not in rendered_records
-    assert '"attack_step"' not in rendered_records
-    assert '"tactic"' not in rendered_records
-    assert '"technique"' not in rendered_records
-    assert '"label"' not in rendered_records
-    public_files = json.dumps(runtime.ui_files(result), ensure_ascii=False)
-    assert all(ref not in public_files for ref in returned_refs)
 
 
 def test_demo_graph_streams_each_outer_investigation_step(postgres_dsn: str) -> None:

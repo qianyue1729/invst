@@ -6,10 +6,12 @@ from invst.providers.dedale.provider import (
     DedaleProviderSettings,
     authorized_scope_digest,
 )
+from invst.providers.dedale.wiring import create_runtime_ports
 
 __all__ = [
     "DedaleProvider",
     "DedaleProviderCatalog",
     "DedaleProviderSettings",
     "authorized_scope_digest",
+    "create_runtime_ports",
 ]

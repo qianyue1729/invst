@@ -1,4 +1,4 @@
-"""Executable xfail specifications for core defects outside this change boundary."""
+"""Executable regressions for previously disconnected provider autonomy boundaries."""
 
 import json
 from datetime import timedelta
@@ -6,36 +6,32 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-import pytest
-
 from invst.app.alert_tracing_agent import RepositoryStateProvider
 from invst.app.alert_tracing_agent.runtime import ActivationRuntimeContext
 from invst.demo.dataset import load_public_dataset
 from invst.demo.multiround import DemoFileObjectStore, PublicDatasetDemoGateway
 from invst.evaluation import forbidden_query_plan_paths
 from invst.testing.system import create_test_system
+from tests.agent_autonomy.test_provider_autonomy import SemanticCompiler, _catalog_contracts
 from tests.integration.test_supervisor_dispatch import start_request
 
 
 def _provider_gateway(tmp_path: Path):
     system = create_test_system()
+    baseline, descriptor = _catalog_contracts()
     gateway = PublicDatasetDemoGateway(
         repository=cast(Any, system.repository),
         dataset=load_public_dataset(),
         object_store=DemoFileObjectStore(tmp_path / "raw"),
         strategy_version_ref=system.fixture.strategy_version_ref,
         provider_backed=True,
+        provider_baseline=baseline,
+        provider_alert=descriptor,
+        compiler=SemanticCompiler(),
     )
     return system, gateway
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "core provider compiler still injects exclude_observation_refs; production code is "
-        "outside this evaluation-only change boundary"
-    ),
-)
 def test_provider_query_plan_has_no_prearranged_observation_refs(tmp_path: Path) -> None:
     system, gateway = _provider_gateway(tmp_path)
     started = system.supervisor.start_alert_tracing(start_request(system))
@@ -98,13 +94,6 @@ def test_provider_query_plan_has_no_prearranged_observation_refs(tmp_path: Path)
     assert forbidden_query_plan_paths(action["query_plan_json"]) == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "core provider task still exposes fixed evidence-frontier counts; production code is "
-        "outside this evaluation-only change boundary"
-    ),
-)
 def test_provider_model_context_has_no_preset_frontier_counters(tmp_path: Path) -> None:
     system, gateway = _provider_gateway(tmp_path)
     started = system.supervisor.start_alert_tracing(start_request(system))

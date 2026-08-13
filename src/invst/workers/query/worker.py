@@ -64,7 +64,7 @@ class QueryWorker:
         reservations = self._budget.reserve(action)
         try:
             execution = self._mcp.execute(action["query_plan_json"])
-        except Exception:
+        except Exception as error:
             estimated = action["query_plan_json"]["estimated_usage"]
             self._budget.settle(
                 action,
@@ -75,6 +75,10 @@ class QueryWorker:
                     "bytes": 0,
                     "cost_units": int(estimated["cost_units"]),
                 },
+            )
+            self._repository.fail_action(
+                attempt_id=action["attempt_id"],
+                error_code=_provider_error_code(error),
             )
             raise
         records = execution.records
@@ -109,3 +113,14 @@ class QueryWorker:
                 actual_usage=actual_usage,
             )
         )
+
+
+def _provider_error_code(error: BaseException) -> str:
+    status_code = getattr(error, "status_code", None)
+    response_status = getattr(getattr(error, "response", None), "status_code", None)
+    message = str(error).casefold()
+    if status_code == 403 or response_status == 403 or "403" in message:
+        return "PROVIDER_HTTP_403"
+    if isinstance(error, TimeoutError) or "timeout" in type(error).__name__.casefold():
+        return "PROVIDER_TIMEOUT"
+    return "PROVIDER_ERROR"

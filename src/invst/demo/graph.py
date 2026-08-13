@@ -712,15 +712,28 @@ def _restore_ai_message(message: BaseMessage, reverse: dict[str, str]) -> BaseMe
     if not isinstance(message, AIMessage) or not reverse:
         return message
 
+    aliases = {
+        "gateway_dev_tool_read_raw_fragment": (
+            GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value
+        ),
+        "gateway.dev_tool_read_raw_fragment": (
+            GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value
+        ),
+    }
+
+    def restored_name(name: str) -> str:
+        restored = reverse.get(name, name)
+        return aliases.get(restored, restored)
+
     tool_calls = [
-        {**tool_call, "name": reverse.get(tool_call["name"], tool_call["name"])}
+        {**tool_call, "name": restored_name(tool_call["name"])}
         for tool_call in message.tool_calls
     ]
     invalid_tool_calls = []
     for tool_call in message.invalid_tool_calls:
         name = tool_call.get("name")
-        restored_name = reverse.get(name, name) if isinstance(name, str) else name
-        invalid_tool_calls.append({**tool_call, "name": restored_name})
+        normalized_name = restored_name(name) if isinstance(name, str) else name
+        invalid_tool_calls.append({**tool_call, "name": normalized_name})
     additional_kwargs = copy.deepcopy(message.additional_kwargs)
     raw_tool_calls = additional_kwargs.get("tool_calls")
     if isinstance(raw_tool_calls, list):
@@ -732,7 +745,7 @@ def _restore_ai_message(message: BaseMessage, reverse: dict[str, str]) -> BaseMe
                 continue
             name = function.get("name")
             if isinstance(name, str):
-                function["name"] = reverse.get(name, name)
+                function["name"] = restored_name(name)
     return message.model_copy(
         update={
             "tool_calls": tool_calls,

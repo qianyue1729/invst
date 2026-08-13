@@ -1115,7 +1115,12 @@ class PostgresCanonicalRepository:
             compile_id = None
             if planning_output is not None and planning_output.get("intents"):
                 intent = dict(planning_output["intents"][0])
-                intent_id, compile_id = new_uuid7(), new_uuid7()
+                intent_id = (
+                    UUID(str(query_plan["intent_ref"]))
+                    if query_plan.get("intent_ref") is not None
+                    else new_uuid7()
+                )
+                compile_id = new_uuid7()
                 cursor.execute(
                     """
                     INSERT INTO invst_query.investigation_intent
@@ -1505,6 +1510,75 @@ class PostgresCanonicalRepository:
             )
             return cursor.fetchone()
 
+    def fail_action(self, *, attempt_id: UUID, error_code: str) -> None:
+        """Fail closed when the read-only Provider call cannot produce a Receipt."""
+
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT qat.attempt_id, qat.action_id, qa.case_id, qa.round_id,
+                       c.state_version, d.dispatch_id
+                FROM invst_query.query_attempt qat
+                JOIN invst_query.query_action qa USING (action_id)
+                JOIN invst_core.case_record c USING (case_id)
+                JOIN invst_agent.agent_dispatch d USING (case_id)
+                WHERE qat.attempt_id = %s
+                FOR UPDATE OF qat, qa, c
+                """,
+                (attempt_id,),
+            )
+            state = cursor.fetchone()
+            if state is None:
+                raise KeyError(attempt_id)
+            digest = canonical_digest({"attempt_id": str(attempt_id), "error_code": error_code})
+            cursor.execute(
+                """
+                UPDATE invst_query.query_attempt
+                SET state = 'FAILED', call_finished_at = now(), error_scope = 'CASE_SCOPED',
+                    error_code = %s, provider_error_digest = %s
+                WHERE attempt_id = %s AND state = 'CALLING'
+                """,
+                (error_code, digest, attempt_id),
+            )
+            cursor.execute(
+                """
+                UPDATE invst_query.query_action
+                SET state = 'BLOCKED', error_scope = 'CASE_SCOPED', error_code = %s,
+                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                WHERE action_id = %s AND state = 'LEASED'
+                """,
+                (error_code, state["action_id"]),
+            )
+            cursor.execute(
+                """
+                UPDATE invst_core.round_record
+                SET state = 'BLOCKED', error_scope = 'CASE_SCOPED', error_code = %s,
+                    ended_at = now()
+                WHERE round_id = %s AND state <> 'COMMITTED'
+                """,
+                (error_code, state["round_id"]),
+            )
+            next_version = int(state["state_version"]) + 1
+            cursor.execute(
+                """
+                UPDATE invst_core.case_record
+                SET lifecycle_status = 'TERMINAL', sop_phase = 'TERMINAL',
+                    investigation_result = 'BLOCKED', state_version = %s,
+                    block_scope = 'CASE_SCOPED', terminal_reason_code = %s,
+                    terminal_at = now(), waiting_reason = NULL, waiting_ref = NULL
+                WHERE case_id = %s AND state_version = %s
+                """,
+                (next_version, error_code, state["case_id"], state["state_version"]),
+            )
+            cursor.execute(
+                """
+                UPDATE invst_agent.agent_dispatch
+                SET runtime_status = 'FAILED', terminal_at = now()
+                WHERE dispatch_id = %s
+                """,
+                (state["dispatch_id"],),
+            )
+
     def record_activation_usage(
         self,
         activation_id: UUID,
@@ -1594,7 +1668,7 @@ class PostgresCanonicalRepository:
                   ON qa.canonical_receipt_id = r.receipt_id
                 JOIN invst_core.round_record rr USING (round_id)
                 WHERE r.case_id = %s AND r.validation_status = 'VALID'
-                ORDER BY qa.created_at DESC LIMIT 1
+                ORDER BY rr.round_no DESC LIMIT 1
                 """,
                 (case_id,),
             )
@@ -1928,7 +2002,9 @@ class PostgresCanonicalRepository:
                         (relation_id, case_id, from_entity_id, to_entity_id,
                          relation_type, first_commit_seq)
                     VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT DO NOTHING
+                    ON CONFLICT (case_id, from_entity_id, to_entity_id, relation_type)
+                    DO UPDATE SET relation_type = EXCLUDED.relation_type
+                    RETURNING relation_id
                     """,
                     (
                         relation["relation_id"],
@@ -1939,13 +2015,16 @@ class PostgresCanonicalRepository:
                         commit_seq,
                     ),
                 )
+                canonical_relation = cursor.fetchone()
+                if canonical_relation is None:
+                    raise RuntimeError("canonical relation upsert returned no identity")
                 cursor.execute(
                     """
                     INSERT INTO invst_core.relation_fact_support
                         (relation_id, observed_fact_id) VALUES (%s, %s)
                     ON CONFLICT DO NOTHING
                     """,
-                    (relation["relation_id"], relation["support_fact_id"]),
+                    (canonical_relation["relation_id"], relation["support_fact_id"]),
                 )
             outbox_id = new_uuid7()
             cursor.execute(

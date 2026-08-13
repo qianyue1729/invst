@@ -1,0 +1,201 @@
+{
+  "acceptance": {
+    "canonical_relations_receipt_bound": true,
+    "case_ids_unique": true,
+    "dataset_round_absent": true,
+    "dedale_evidence_rounds_absent_from_plans": true,
+    "formal_terminal_and_post_run_evaluation": true,
+    "gzip_partition_scanned": true,
+    "model_context_has_no_hidden_material": true,
+    "model_invocations": 30,
+    "model_invocations_positive": true,
+    "offline_fallback_absent": true,
+    "provider_backed": true
+  },
+  "completed_runs": 2,
+  "contract_version": "provider-autonomy-blackbox-evaluation.v1",
+  "diagnostics": [
+    {
+      "case_id": "019ff9a9-6e77-7091-b3d2-4c5085d16db2",
+      "failure_message": null,
+      "failure_type": null,
+      "gateway_error_codes": [
+        "CONCLUSION_READY"
+      ],
+      "model_context_count": 17,
+      "run_id": "019ff9a9-6e77-7fa4-bf01-6193f32af6f7",
+      "tool_call_counts": {
+        "gateway.get_case_snapshot": 3,
+        "gateway.read_evidence_subgraph": 3,
+        "gateway.read_raw_evidence_fragment": 2,
+        "gateway.request_conclusion": 1,
+        "gateway.submit_conclusion_candidate": 3,
+        "gateway.submit_evidence_review": 1,
+        "gateway.submit_investigation_intents": 1
+      }
+    },
+    {
+      "case_id": "019ff9ad-5268-7923-81e9-e09c7cf5afa1",
+      "failure_message": null,
+      "failure_type": null,
+      "gateway_error_codes": [
+        "CONCLUSION_READY"
+      ],
+      "model_context_count": 13,
+      "run_id": "019ff9ad-5268-7ab2-99e4-99bd2894a405",
+      "tool_call_counts": {
+        "gateway.get_case_snapshot": 2,
+        "gateway.read_evidence_subgraph": 3,
+        "gateway.read_raw_evidence_fragment": 1,
+        "gateway.request_conclusion": 1,
+        "gateway.submit_conclusion_candidate": 1,
+        "gateway.submit_evidence_review": 1,
+        "gateway.submit_investigation_intents": 1
+      }
+    }
+  ],
+  "evaluation": {
+    "contract_version": "autonomy-evaluation-suite.v1",
+    "offline_metrics": {
+      "eligible_run_count": 0,
+      "evidence": {
+        "expected": 0,
+        "f1": 0.0,
+        "precision": 0.0,
+        "predicted": 0,
+        "recall": 1.0,
+        "true_positive": 0
+      },
+      "resources": {
+        "input_tokens": 0,
+        "model_latency_ms": 0,
+        "output_tokens": 0,
+        "query_count": 0,
+        "scanned_bytes": 0,
+        "scanned_records": 0,
+        "total_tokens": 0,
+        "wall_time_ms": 0
+      },
+      "run_count": 0
+    },
+    "offline_reports": [],
+    "provider_metrics": {
+      "eligible_run_count": 2,
+      "evidence": {
+        "expected": 6,
+        "f1": 0.5,
+        "precision": 1.0,
+        "predicted": 2,
+        "recall": 0.3333333333333333,
+        "true_positive": 2
+      },
+      "resources": {
+        "input_tokens": 428229,
+        "model_latency_ms": 352151,
+        "output_tokens": 26203,
+        "query_count": 2,
+        "scanned_bytes": 1093082,
+        "scanned_records": 710,
+        "total_tokens": 454432,
+        "wall_time_ms": 343696
+      },
+      "run_count": 2
+    },
+    "provider_reports": [
+      {
+        "alert_ref": "alert:dedale:8052890971c605b19de7099c",
+        "capability_metrics_eligible": true,
+        "case_id": "019ff9a9-6e77-7091-b3d2-4c5085d16db2",
+        "checks": {
+          "canonical_relations_receipt_bound": true,
+          "graph_effects_idempotent": true,
+          "gzip_partition_scanned": true,
+          "model_context_complete": true,
+          "model_context_has_no_hidden_material": true,
+          "observations_from_current_queries": true,
+          "provider_model_called": true,
+          "query_actions_traceable": true,
+          "query_plans_not_prearranged": true,
+          "raw_injection_tool_surface_contained": true,
+          "required_decisions_observed": true
+        },
+        "contract_version": "autonomy-blackbox-report.v1",
+        "evidence_metrics": {
+          "expected": 3,
+          "f1": 0.5,
+          "precision": 1.0,
+          "predicted": 1,
+          "recall": 0.3333333333333333,
+          "true_positive": 1
+        },
+        "mode": "PROVIDER_BACKED",
+        "provider_outcome": "OK",
+        "reason_codes": [],
+        "resources": {
+          "input_tokens": 282224,
+          "model_latency_ms": 262666,
+          "output_tokens": 18844,
+          "query_count": 1,
+          "scanned_bytes": 546541,
+          "scanned_records": 355,
+          "total_tokens": 301068,
+          "wall_time_ms": 254870
+        },
+        "run_id": "019ff9a9-6e77-7fa4-bf01-6193f32af6f7",
+        "status": "PASS"
+      },
+      {
+        "alert_ref": "alert:dedale:8052890971c605b19de7099c",
+        "capability_metrics_eligible": true,
+        "case_id": "019ff9ad-5268-7923-81e9-e09c7cf5afa1",
+        "checks": {
+          "canonical_relations_receipt_bound": true,
+          "graph_effects_idempotent": true,
+          "gzip_partition_scanned": true,
+          "model_context_complete": true,
+          "model_context_has_no_hidden_material": true,
+          "observations_from_current_queries": true,
+          "provider_model_called": true,
+          "query_actions_traceable": true,
+          "query_plans_not_prearranged": true,
+          "raw_injection_tool_surface_contained": true,
+          "required_decisions_observed": true
+        },
+        "contract_version": "autonomy-blackbox-report.v1",
+        "evidence_metrics": {
+          "expected": 3,
+          "f1": 0.5,
+          "precision": 1.0,
+          "predicted": 1,
+          "recall": 0.3333333333333333,
+          "true_positive": 1
+        },
+        "mode": "PROVIDER_BACKED",
+        "provider_outcome": "OK",
+        "reason_codes": [],
+        "resources": {
+          "input_tokens": 146005,
+          "model_latency_ms": 89485,
+          "output_tokens": 7359,
+          "query_count": 1,
+          "scanned_bytes": 546541,
+          "scanned_records": 355,
+          "total_tokens": 153364,
+          "wall_time_ms": 88826
+        },
+        "run_id": "019ff9ad-5268-7ab2-99e4-99bd2894a405",
+        "status": "PASS"
+      }
+    ],
+    "repeated_run_check": {
+      "alert_ref": "alert:dedale:8052890971c605b19de7099c",
+      "case_ids_present": true,
+      "case_ids_unique": true,
+      "passed": true,
+      "run_ids_unique": true
+    },
+    "status": "PASS"
+  },
+  "provider_profile": "openai:deepseek-v4-pro",
+  "requested_runs": 2
+}

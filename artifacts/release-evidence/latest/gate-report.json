@@ -1,33 +1,33 @@
 {
   "approval_detail": "no signed approval bundle configured",
-  "approval_subject_digest": "d5e44263bf360e3ce40e74779b69a295673baf9e1b233501fa01436bbf81106b",
+  "approval_subject_digest": "eaeaf7ce45eca6c7df36803ed419132001be2186c1186ae334f63ff0491ed953",
   "automated_gates": [
     {
-      "duration_ms": 59164,
+      "duration_ms": 55780,
       "name": "tests",
       "status": "PASS",
-      "summary": "181 passed in 54.41s"
+      "summary": "302 passed, 1 warning in 49.98s"
     },
     {
-      "duration_ms": 120,
+      "duration_ms": 435,
       "name": "ruff",
       "status": "PASS",
       "summary": "All checks passed!"
     },
     {
-      "duration_ms": 5295,
+      "duration_ms": 8906,
       "name": "types",
       "status": "PASS",
       "summary": "0 errors, 0 warnings, 0 notes"
     },
     {
-      "duration_ms": 446,
+      "duration_ms": 820,
       "name": "schemas",
       "status": "PASS",
       "summary": "no output"
     },
     {
-      "duration_ms": 134,
+      "duration_ms": 3717,
       "name": "no-close-capability",
       "status": "PASS",
       "summary": "no output"
@@ -63,5 +63,5 @@
   ],
   "human_status": "PENDING",
   "release_eligible": false,
-  "report_digest": "78a1f66a3fac67ba2d810921608f349f7e68bbb26667ba6dba0c484d66e08ca9"
+  "report_digest": "a01dabc3437b27043f6210132dd3cb1e908fa770ff515c07ac81bdc5039c7ad5"
 }

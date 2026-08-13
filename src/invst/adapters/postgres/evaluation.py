@@ -367,8 +367,6 @@ class PostgresEvaluationRepository:
         descriptor: ProviderAlertDescriptor,
         capability_snapshot_ref: UUID,
     ) -> Row | None:
-        if descriptor.source_instance_ref not in descriptor.allowed_data_source_refs:
-            return None
         cursor.execute(
             """
             SELECT d.deployment_id, ds.data_source_instance_id, ds.capability_snapshot_id,
@@ -658,6 +656,82 @@ class PostgresEvaluationRepository:
     def get_evaluation(self, evaluation_run_id: UUID) -> EvaluationRun:
         with self._connect() as connection, connection.cursor() as cursor:
             return self._get_evaluation_sql(cursor, evaluation_run_id)
+
+    def finalize_evaluation(
+        self,
+        *,
+        case_id: UUID,
+        valid_model_invocation_count: int,
+        invalid_reasons: Sequence[EvaluationInvalidReason] = (),
+        failed: bool = False,
+        hidden_truth_exposed: bool = False,
+        configuration_digest_matches: bool = True,
+    ) -> EvaluationRun:
+        """Seal one provider-backed run after the canonical Case has stopped."""
+
+        reasons = list(dict.fromkeys(invalid_reasons))
+        if valid_model_invocation_count <= 0 and (
+            EvaluationInvalidReason.MODEL_CALL_ZERO not in reasons
+        ):
+            reasons.append(EvaluationInvalidReason.MODEL_CALL_ZERO)
+        if hidden_truth_exposed and (
+            EvaluationInvalidReason.HIDDEN_TRUTH_EXPOSED not in reasons
+        ):
+            reasons.append(EvaluationInvalidReason.HIDDEN_TRUTH_EXPOSED)
+        if not configuration_digest_matches and (
+            EvaluationInvalidReason.CONFIGURATION_DRIFT not in reasons
+        ):
+            reasons.append(EvaluationInvalidReason.CONFIGURATION_DRIFT)
+        valid = not reasons
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT er.evaluation_run_id, er.state, ev.status AS validity_status
+                FROM invst_evaluation.evaluation_run er
+                JOIN invst_evaluation.evaluation_validity ev USING (evaluation_run_id)
+                WHERE er.case_id = %s
+                FOR UPDATE OF er, ev
+                """,
+                (case_id,),
+            )
+            current = cursor.fetchone()
+            if current is None:
+                raise EvaluationNotFound(str(case_id))
+            if current["validity_status"] in {"VALID", "INVALID"}:
+                return self._get_evaluation_sql(cursor, current["evaluation_run_id"])
+            cursor.execute(
+                """
+                UPDATE invst_evaluation.evaluation_validity
+                SET status = %s, valid_model_invocation_count = %s,
+                    offline_fallback_used = %s, hidden_truth_exposed = %s,
+                    configuration_digest_matches = %s,
+                    eligible_for_capability_metrics = %s,
+                    reason_codes_json = %s, updated_at = now()
+                WHERE evaluation_run_id = %s AND status = 'PENDING'
+                """,
+                (
+                    "VALID" if valid else "INVALID",
+                    valid_model_invocation_count,
+                    EvaluationInvalidReason.OFFLINE_FALLBACK_ATTEMPTED in reasons,
+                    hidden_truth_exposed,
+                    configuration_digest_matches,
+                    valid,
+                    Jsonb([item.value for item in reasons]),
+                    current["evaluation_run_id"],
+                ),
+            )
+            cursor.execute(
+                """
+                UPDATE invst_evaluation.evaluation_run
+                SET state = %s, ended_at = now()
+                WHERE evaluation_run_id = %s AND state = 'RUNNING'
+                """,
+                (
+                    "TERMINAL" if valid else "FAILED" if failed else "INVALID",
+                    current["evaluation_run_id"],
+                ),
+            )
+            return self._get_evaluation_sql(cursor, current["evaluation_run_id"])
 
     def _get_evaluation_sql(
         self, cursor: psycopg.Cursor[Row], evaluation_run_id: UUID

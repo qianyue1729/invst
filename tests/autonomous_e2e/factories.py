@@ -15,6 +15,7 @@ from invst.evaluation import (
     ProviderOutcome,
     ProviderQueryTrace,
     QueryActionTrace,
+    RelationEvidenceTrace,
     WorkerAttemptTrace,
 )
 
@@ -108,6 +109,7 @@ def passing_trace(
                 returned_observation_refs=[observation_ref],
                 scanned_records=50,
                 scanned_bytes=4096,
+                partition_files_scanned=1,
             )
         ],
         evidence=[
@@ -116,6 +118,14 @@ def passing_trace(
                 action_id=action_id,
                 receipt_id=receipt_id,
                 observation_refs=[observation_ref],
+            )
+        ],
+        relation_evidence=[
+            RelationEvidenceTrace(
+                relation_id=f"relation-{run_id}",
+                fact_id=f"fact-{run_id}",
+                action_id=action_id,
+                receipt_id=receipt_id,
             )
         ],
         worker_attempts=[

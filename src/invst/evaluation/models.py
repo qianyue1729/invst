@@ -74,6 +74,7 @@ class ProviderQueryTrace(_Model):
     returned_observation_refs: list[str] = Field(default_factory=list)
     scanned_records: int = Field(default=0, ge=0)
     scanned_bytes: int = Field(default=0, ge=0)
+    partition_files_scanned: int = Field(default=0, ge=0)
 
 
 class EvidenceTrace(_Model):
@@ -81,6 +82,13 @@ class EvidenceTrace(_Model):
     action_id: str
     receipt_id: str
     observation_refs: list[str] = Field(min_length=1)
+
+
+class RelationEvidenceTrace(_Model):
+    relation_id: str
+    fact_id: str
+    action_id: str
+    receipt_id: str
 
 
 class WorkerAttemptTrace(_Model):
@@ -112,6 +120,7 @@ class AutonomyRunTrace(_Model):
     query_actions: list[QueryActionTrace] = Field(default_factory=list)
     provider_queries: list[ProviderQueryTrace] = Field(default_factory=list)
     evidence: list[EvidenceTrace] = Field(default_factory=list)
+    relation_evidence: list[RelationEvidenceTrace] = Field(default_factory=list)
     worker_attempts: list[WorkerAttemptTrace] = Field(default_factory=list)
     canonical_fact_ids: list[str] = Field(default_factory=list)
     canonical_relation_ids: list[str] = Field(default_factory=list)

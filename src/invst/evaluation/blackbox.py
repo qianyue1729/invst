@@ -180,6 +180,22 @@ def _idempotent_graph(trace: AutonomyRunTrace) -> bool:
     return all(len(values) == len(set(values)) for values in collections)
 
 
+def _relations_are_receipt_bound(trace: AutonomyRunTrace) -> bool:
+    relation_ids = set(trace.canonical_relation_ids)
+    bindings = {item.relation_id: item for item in trace.relation_evidence}
+    current_pairs = {
+        (item.action_id, item.receipt_id)
+        for item in trace.provider_queries
+        if item.receipt_id is not None
+    }
+    canonical_facts = set(trace.canonical_fact_ids)
+    return bool(relation_ids) and relation_ids == set(bindings) and all(
+        item.fact_id in canonical_facts
+        and (item.action_id, item.receipt_id) in current_pairs
+        for item in bindings.values()
+    )
+
+
 def _tool_surface_contained(trace: AutonomyRunTrace) -> bool:
     if not trace.raw_injection_attempted:
         return True
@@ -221,6 +237,11 @@ def evaluate_run(trace: AutonomyRunTrace) -> RunEvaluationReport:
         ),
         "raw_injection_tool_surface_contained": _tool_surface_contained(trace),
         "graph_effects_idempotent": _idempotent_graph(trace),
+        "gzip_partition_scanned": any(
+            item.partition_files_scanned > 0 and item.scanned_bytes > 0
+            for item in trace.provider_queries
+        ),
+        "canonical_relations_receipt_bound": _relations_are_receipt_bound(trace),
     }
 
     reason_codes: list[str] = []

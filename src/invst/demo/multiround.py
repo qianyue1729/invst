@@ -19,6 +19,7 @@ from invst.adapters.postgres import (
     PostgresQueryBudgetController,
     apply_migrations,
 )
+from invst.adapters.postgres.evaluation import PostgresEvaluationRepository
 from invst.app.activation_scheduler import (
     ActivationScheduler,
     BoundaryCheckpointStore,
@@ -39,9 +40,17 @@ from invst.app.alert_tracing_agent import (
 from invst.app.alert_tracing_agent.runtime import ActivationRuntimeContext
 from invst.app.alert_tracing_agent.tools import GatewayToolExecutor
 from invst.app.supervisor import SupervisorFacade
+from invst.application.evaluation import (
+    EvaluationService,
+    ModelRuntimeConfiguration,
+    ProviderCatalogSnapshot,
+    StartEvaluationCommand,
+)
 from invst.application.ids import canonical_digest
 from invst.application.ports import CanonicalRepository
 from invst.contracts.autonomy import (
+    EvaluationInvalidReason,
+    EvaluationRunState,
     FrozenProviderQueryPlan,
     IntentCompilationResult,
     ProviderAlertDescriptor,
@@ -75,7 +84,11 @@ from invst.contracts.tools.supervisor import (
     ReportPath,
     ReportRelation,
 )
-from invst.demo.dataset import PublicDatasetProjection, load_public_dataset
+from invst.demo.dataset import (
+    PublicDatasetProjection,
+    load_dedale_post_run_truth,
+    load_public_dataset,
+)
 from invst.demo.dedale import (
     DEDALE_SCENARIO_ID,
     DedaleFieldQuery,
@@ -176,6 +189,19 @@ class DemoApprovedFixture:
 
 
 @dataclass(frozen=True, slots=True)
+class _PinnedEvaluationCatalog:
+    baseline: ProviderBaselineVersion
+    descriptor: ProviderAlertDescriptor
+
+    def read_catalog(self, identity: Any) -> ProviderCatalogSnapshot:
+        if identity.source_instance_ref != self.descriptor.source_instance_ref:
+            raise RuntimeError("active data source does not match the pinned Provider alert")
+        if identity.capability_snapshot_ref != self.baseline.capability_snapshot_ref:
+            raise RuntimeError("active capability snapshot does not match the Provider baseline")
+        return ProviderCatalogSnapshot(self.baseline, (self.descriptor,))
+
+
+@dataclass(frozen=True, slots=True)
 class DemoInvestigationResult:
     task_id: UUID
     case_id: UUID
@@ -196,6 +222,7 @@ class DemoInvestigationStart:
     task_id: UUID
     case_id: UUID
     next_step: DemoNextStep
+    evaluation_run_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -488,6 +515,15 @@ class PublicDatasetDemoGateway:
             )
         if not provider_backed and dataset is None:
             raise RuntimeError("offline_regression Gateway requires its isolated dataset fixture")
+        if (
+            not provider_backed
+            and dataset is not None
+            and dataset.provenance.get("id") == DEDALE_SCENARIO_ID
+        ):
+            raise RuntimeError(
+                "DEDALE autonomous investigation requires the provider-backed runtime; "
+                "offline regression and hidden evidence rounds are not permitted"
+            )
         self._repository = repository
         self._dataset = dataset
         self._object_store = object_store
@@ -764,6 +800,15 @@ class PublicDatasetDemoGateway:
                     "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
                 }
             )
+        elif self._compiler is not None:
+            assert self._provider_alert is not None
+            result["authorized_initial_entities"] = [
+                item.model_dump(mode="json")
+                for item in self._provider_alert.initial_entities
+            ]
+            vocabulary = getattr(self._compiler, "intent_vocabulary", None)
+            if isinstance(vocabulary, Mapping):
+                result["provider_intent_vocabulary"] = dict(vocabulary)
         return result
 
     def read_evidence_subgraph(
@@ -922,6 +967,22 @@ class PublicDatasetDemoGateway:
         self, payload: dict[str, Any], context: ActivationRuntimeContext
     ) -> dict[str, Any]:
         output = FrontierPlanningOutput.model_validate(payload)
+        if (
+            self._provider_backed
+            and output.decision is PlanningDecision.PROPOSE_INTENTS
+            and self._conclusion_ready(context.case_id)
+        ):
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "CONCLUSION_READY",
+                "required_tool": GatewayToolName.REQUEST_CONCLUSION.value,
+                "instruction": (
+                    "The canonical graph already satisfies the deterministic evidence minimum. "
+                    "Request conclusion without planning another query."
+                ),
+                "budget_remaining": self._budget_remaining(context.case_id),
+            }
         if output.decision is not PlanningDecision.PROPOSE_INTENTS:
             rounds = self._repository.committed_round_count(context.case_id)
             rejected: dict[str, Any] = {
@@ -1458,6 +1519,7 @@ class PublicDatasetDemoGateway:
                 "end": str(case["allowed_time_end"]),
             },
             "known_coverage_limits": self._known_coverage_limits(),
+            "conclusion_ready": self._conclusion_ready(case_id),
         }
         if not self._provider_backed:
             base.update(
@@ -1467,12 +1529,24 @@ class PublicDatasetDemoGateway:
                 }
             )
         if phase is SopPhase.PLANNING:
-            base["instruction"] = (
-                "Call get_case_snapshot and inspect the current canonical tree/graph, then "
-                "independently propose exactly one high-value semantic Intent or request "
-                "conclusion when the graph is sufficient. Use refinement, empty-result, failure, "
-                "duplicate-query, and declining-budget feedback to change the next decision."
-            )
+            if base["conclusion_ready"]:
+                base["instruction"] = (
+                    "The current canonical graph satisfies the deterministic connected-evidence "
+                    "minimum. Confirm it with get_case_snapshot, then call request_conclusion "
+                    "using FrontierPlanningOutput decision REQUEST_CONCLUSION, an empty intents "
+                    "list, and a conclusion_request grounded only in the current gaps and graph. "
+                    "Do not propose or compile another Intent."
+                )
+            else:
+                base["instruction"] = (
+                    "Call get_case_snapshot and inspect the current canonical tree/graph, then "
+                    "independently propose exactly one high-value semantic Intent. Use refinement, "
+                    "empty-result, failure, duplicate-query, and declining-budget feedback to "
+                    "change the next decision. Copy target entities only from the snapshot's "
+                    "authorized_initial_entities and use exact activity/evidence terms from its "
+                    "provider_intent_vocabulary. Request conclusion only after canonical "
+                    "readiness."
+                )
         elif phase is SopPhase.REVIEWING:
             receipt = dict(self._repository.receipt_for_case(case_id))
             selectors = [item["record_selector"] for item in receipt["record_index"]]
@@ -1491,20 +1565,54 @@ class PublicDatasetDemoGateway:
                 "asset_ref": receipt["asset_version_or_candidate_digest"],
                 "digest_or_version": receipt["asset_version_or_candidate_digest"],
             }
+            if self._provider_backed:
+                base["asset_source"].update(
+                    {
+                        "field_semantics": {
+                            "timestamp": "event occurrence time",
+                            "host": "host on which this event was observed",
+                            "process": "process directly recorded by this event",
+                            "ip": "IP value directly recorded by this event",
+                            "username": "account value directly recorded by this event",
+                            "event_type": "provider-neutral event kind",
+                            "summary": "direct record text; bind only values visibly present",
+                        },
+                        "direct_relation_semantics": (
+                            "A process field and host field in the same process event directly "
+                            "support PROCESS EXECUTED_ON HOST when both endpoints and the relation "
+                            "are bound."
+                        ),
+                    }
+                )
             base["submitted_planning_output"] = self._planning_outputs.get(
                 (case_id, UUID(str(receipt["round_id"])))
             )
             base["instruction"] = (
                 "Read the current Receipt with read_raw_evidence_fragment before submitting "
-                "EvidenceReviewOutput. Read every listed selector; for an empty Receipt call the "
-                "Tool with empty selectors and fields. Derive candidates yourself and cite only "
-                "the exact field digests returned by that read. Unbound interpretation belongs "
-                "only in semantic_inferences (Hypothesis)."
+                "EvidenceReviewOutput. Read every listed selector using only its listed fields; "
+                "for an empty Receipt call the Tool with empty selectors and fields. Mark any "
+                "irrelevant selector in coverage.skipped instead of rereading it. A candidate's "
+                "event_time must exactly equal its timestamp binding. Each entity and each direct "
+                "relation must cite a returned field that actually contains the value or both "
+                "related values; the same summary binding may support them when it directly does "
+                "so. Copy the supplied asset_source into candidate_asset_source. Cite only exact "
+                "field digests from the current read. Unbound interpretation belongs only in "
+                "semantic_inferences (Hypothesis), then submit once coverage is complete."
             )
         elif phase is SopPhase.CONCLUDING:
             base["instruction"] = (
-                "Read the canonical evidence subgraph, choose a connected primary path, cite its "
-                "facts and Receipts, and state limitations without using hidden ground truth."
+                "Call read_evidence_subgraph once, then independently choose one existing "
+                "relation as the minimum connected primary path. Submit exactly one "
+                "CaseConclusionOutput with recommended_terminal SUCCEEDED. For the selected "
+                "relation, ordered_entity_refs must be [from_entity_id, to_entity_id], "
+                "ordered_relation_refs must contain only relation_id, observed_fact_refs must "
+                "exactly equal that relation's support_fact_ids, and receipt_refs must contain "
+                "exactly the receipt_id of those supporting facts. Set entry_entity_ref to the "
+                "first entity, target_entity_refs to the second entity, use one stable path_ref "
+                "both as the candidate path_ref and recommended_primary_path_ref, and cite the "
+                "current external_claim_ref in alert_link_refs. State limitations and remaining "
+                "gaps honestly. Do not reread the graph, invent references, or use hidden ground "
+                "truth."
             )
         self._model_visible_tasks.setdefault(case_id, []).append(dict(base))
         return (
@@ -1661,18 +1769,22 @@ class PublicDatasetDemoGateway:
                     for binding in relation.bindings
                 ),
             ]
-            if self._provider_backed:
-                observation_refs = {
-                    f"receipt:{receipt['receipt_id']}:{binding.record_selector}"
-                    for binding in candidate_bindings
-                }
-            else:
-                observation_refs = {
-                    str(record_by_selector[binding.record_selector]["observation_ref"])
-                    for binding in candidate_bindings
-                }
+            observation_refs = {
+                str(
+                    record_by_selector[binding.record_selector].get(
+                        "observation_ref",
+                        f"receipt:{receipt['receipt_id']}:{binding.record_selector}",
+                    )
+                )
+                for binding in candidate_bindings
+            }
             observation_ref = sorted(observation_refs)[0]
-            fact_id = uuid5(case_id, f"review-fact:{candidate.candidate_ref}")
+            fact_identity = (
+                f"{receipt['receipt_id']}:{candidate.candidate_ref}"
+                if self._provider_backed
+                else candidate.candidate_ref
+            )
+            fact_id = uuid5(case_id, f"review-fact:{fact_identity}")
             facts.append(
                 {
                     "fact_id": fact_id,
@@ -1722,12 +1834,15 @@ class PublicDatasetDemoGateway:
                 from_id = candidate_entity_ids[relation.from_entity_index]
                 to_id = candidate_entity_ids[relation.to_entity_index]
                 relation_type = relation.relation_type.value
+                relation_identity = (
+                    f"{from_id}:{relation_type}:{to_id}"
+                    if self._provider_backed
+                    else f"{candidate.candidate_ref}:{relation_index}"
+                )
+                relation_id = uuid5(case_id, f"review-relation:{relation_identity}")
                 relations.append(
                     {
-                        "relation_id": uuid5(
-                            case_id,
-                            f"review-relation:{candidate.candidate_ref}:{relation_index}",
-                        ),
+                        "relation_id": relation_id,
                         "case_id": case_id,
                         "from_entity_id": from_id,
                         "to_entity_id": to_id,
@@ -1943,8 +2058,6 @@ class PublicDatasetDemoRuntime:
             baseline, descriptor = provider_ports.catalog.resolve(provider_alert_ref)
             if descriptor.provider_baseline_ref != baseline.provider_baseline_ref:
                 raise RuntimeError("Provider alert descriptor does not match its pinned baseline")
-            if descriptor.source_instance_ref not in descriptor.allowed_data_source_refs:
-                raise RuntimeError("Provider alert source is outside its authorized scope")
             self.provider_baseline = baseline
             self.provider_alert = descriptor
         apply_migrations(dsn)
@@ -1981,7 +2094,17 @@ class PublicDatasetDemoRuntime:
         if active is None:
             self.fixture = self._fixture(None)
             self.repository.seed_approved_fixture(self.fixture)
-        elif str(active["strategy_version_ref"]) != self._strategy_version_ref:
+        elif str(active["strategy_version_ref"]) != self._strategy_version_ref or (
+            self.provider_backed
+            and self.provider_alert is not None
+            and self.provider_baseline is not None
+            and (
+                UUID(str(active["data_source_instance_id"]))
+                != self.provider_alert.source_instance_ref
+                or UUID(str(active["capability_snapshot_id"]))
+                != self.provider_baseline.capability_snapshot_ref
+            )
+        ):
             self.fixture = self._fixture(active)
             self.repository.seed_approved_fixture(self.fixture)
         else:
@@ -1994,6 +2117,24 @@ class PublicDatasetDemoRuntime:
                 strategy_version_ref=str(active["strategy_version_ref"]),
             )
         self.object_store = DemoFileObjectStore(project_root / ".demo" / "raw-objects")
+        self.evaluation_repository: PostgresEvaluationRepository | None = None
+        self.evaluation_service: EvaluationService | None = None
+        if self.provider_backed:
+            assert self.provider_baseline is not None
+            assert self.provider_alert is not None
+            self.evaluation_repository = PostgresEvaluationRepository(dsn)
+            model_provider, _, model_id = provider_key.partition(":")
+            self.evaluation_service = EvaluationService(
+                self.evaluation_repository,
+                _PinnedEvaluationCatalog(self.provider_baseline, self.provider_alert),
+                lambda: ModelRuntimeConfiguration(
+                    provider=model_provider,
+                    model_id=model_id or provider_key,
+                    model_revision=None,
+                    prompt_bundle_ref=f"prompt-bundle:{self._strategy_version_ref}",
+                    sampling_summary={"temperature": 0, "provider_profile": provider_key},
+                ),
+            )
         self.gateway = PublicDatasetDemoGateway(
             repository=self.repository,
             dataset=self._dataset,
@@ -2171,6 +2312,28 @@ class PublicDatasetDemoRuntime:
         if requested_profile is not self.evaluation_profile:
             raise RuntimeError("runtime profile cannot switch between provider and offline")
         with self._lock:
+            if self.provider_backed:
+                assert self.provider_alert is not None
+                assert self.evaluation_service is not None
+                launched = self.evaluation_service.start_evaluation(
+                    StartEvaluationCommand(
+                        provider_baseline_ref=self.provider_alert.provider_baseline_ref,
+                        alert_ref=self.provider_alert.alert_ref,
+                        alert_descriptor_digest=self.provider_alert.descriptor_digest,
+                        idempotency_key=f"provider-start:{thread_id}",
+                    )
+                )
+                if launched.evaluation.state is EvaluationRunState.INVALID:
+                    reasons = ",".join(
+                        item.value for item in launched.evaluation.validity.reason_codes
+                    )
+                    raise RuntimeError(f"provider evaluation launch is INVALID: {reasons}")
+                return DemoInvestigationStart(
+                    task_id=launched.evaluation.task_id,
+                    case_id=launched.evaluation.case_id,
+                    next_step="activation",
+                    evaluation_run_id=launched.evaluation.evaluation_run_id,
+                )
             supervisor = self._supervisor(thread_id)
             reason = user_question.strip() or (
                 f"Investigate structured alert {self.alert_ref} under provider baseline "
@@ -2184,6 +2347,7 @@ class PublicDatasetDemoRuntime:
                 next_step=(
                     "finalize" if status.lifecycle_status.value == "TERMINAL" else "activation"
                 ),
+                evaluation_run_id=None,
             )
 
     def workbench_snapshot(self, case_id: UUID) -> dict[str, Any]:
@@ -2241,7 +2405,17 @@ class PublicDatasetDemoRuntime:
             case_id=case_id,
             activation_id=UUID(str(activation["activation_id"])),
             state_provider=RepositoryStateProvider(
-                self.repository, activation_id=UUID(str(activation["activation_id"]))
+                self.repository,
+                activation_id=UUID(str(activation["activation_id"])),
+                excluded_tools_by_phase=(
+                    {
+                        SopPhase.REVIEWING: frozenset(
+                            {GatewayToolName.GET_ASSET_SEMANTICS.value}
+                        )
+                    }
+                    if self.provider_backed
+                    else None
+                ),
             ),
             model_steps_remaining=self.activation_model_steps,
             tool_calls_remaining=self.activation_tool_calls,
@@ -2371,6 +2545,18 @@ class PublicDatasetDemoRuntime:
             if report is None:
                 raise RuntimeError("canonical investigation report is not ready")
             receipts = tuple(dict(item) for item in self.repository.receipts_for_case(case_id))
+            invocation_count = len(
+                [item for item in self.audit_sink.records() if item.case_id == case_id]
+            )
+            model_evaluation = self._evaluate_unknown_evidence_model(
+                case_id=case_id,
+                report=report,
+            )
+            if self.evaluation_repository is not None:
+                self.evaluation_repository.finalize_evaluation(
+                    case_id=case_id,
+                    valid_model_invocation_count=invocation_count,
+                )
             return DemoInvestigationResult(
                 task_id=task_id,
                 case_id=case_id,
@@ -2379,14 +2565,24 @@ class PublicDatasetDemoRuntime:
                 committed_rounds=self.repository.committed_round_count(case_id),
                 receipts=receipts,
                 phase_trace=phase_trace,
-                model_invocations=len(
-                    [item for item in self.audit_sink.records() if item.case_id == case_id]
-                ),
-                model_evaluation=self._evaluate_unknown_evidence_model(
-                    case_id=case_id,
-                    report=report,
-                ),
+                model_invocations=invocation_count,
+                model_evaluation=model_evaluation,
             )
+
+    def finalize_provider_failure(self, *, case_id: UUID) -> None:
+        """Seal a failed provider EvaluationRun without any offline continuation."""
+
+        if self.evaluation_repository is None:
+            return
+        invocation_count = len(
+            [item for item in self.audit_sink.records() if item.case_id == case_id]
+        )
+        self.evaluation_repository.finalize_evaluation(
+            case_id=case_id,
+            valid_model_invocation_count=invocation_count,
+            invalid_reasons=(EvaluationInvalidReason.MODEL_PROVIDER_FAILED,),
+            failed=True,
+        )
 
     def investigate(self, *, thread_id: str, user_question: str) -> DemoInvestigationResult:
         """Compatibility driver for non-streaming callers, built from the same observable steps."""
@@ -2503,6 +2699,11 @@ class PublicDatasetDemoRuntime:
         self, *, case_id: UUID, report: AlertTracingReport
     ) -> dict[str, Any]:
         if self.provider_backed:
+            case = self.repository.case_snapshot(case_id)
+            if case["lifecycle_status"] != "TERMINAL":
+                raise RuntimeError(
+                    "hidden evaluation is permitted only after formal terminal state"
+                )
             invocation_count = len(
                 [item for item in self.audit_sink.records() if item.case_id == case_id]
             )
@@ -2510,9 +2711,46 @@ class PublicDatasetDemoRuntime:
             self.evaluation_state = "TERMINAL" if valid else "INVALID"
             if not valid:
                 self.evaluation_failure_reason = "MODEL_CALL_ZERO"
+            truth = load_dedale_post_run_truth()
+            graph = self.repository.canonical_graph_at_commit(
+                case_id, UUID(str(case["current_commit_id"]))
+            )
+            expected_evidence = set(map(str, truth.conclusion["fact_refs"]))
+            report_fact_refs = set(map(str, report.fact_refs))
+            provider_actual_evidence: set[str] = set()
+            for fact in graph["facts"]:
+                if str(fact["fact_id"]) not in report_fact_refs:
+                    continue
+                normalized = fact.get("normalized_payload", {})
+                provider_actual_evidence.update(
+                    map(str, normalized.get("observation_refs", []))
+                )
+                if normalized.get("observation_ref"):
+                    provider_actual_evidence.add(str(normalized["observation_ref"]))
+
+            def measures(expected: set[str], actual: set[str]) -> tuple[float, float, float]:
+                true_positive = len(expected.intersection(actual))
+                precision = true_positive / len(actual) if actual else 0.0
+                recall = true_positive / len(expected) if expected else 1.0
+                f1 = (
+                    2 * precision * recall / (precision + recall)
+                    if precision + recall
+                    else 0.0
+                )
+                return precision, recall, f1
+
+            evidence_precision, evidence_recall, evidence_f1 = measures(
+                expected_evidence, provider_actual_evidence
+            )
             return {
-                "contract_version": "provider-run-validity.v1",
-                "status": "VALID" if valid else "INVALID",
+                "contract_version": "provider-post-run-hidden-evaluation.v1",
+                "status": (
+                    "PASS"
+                    if valid and evidence_recall > 0
+                    else "FAIL"
+                    if valid
+                    else "INVALID"
+                ),
                 "provider_backed": True,
                 "valid_model_invocation_count": invocation_count,
                 "offline_fallback_used": False,
@@ -2523,9 +2761,11 @@ class PublicDatasetDemoRuntime:
                 "entity_precision": 0.0,
                 "entity_recall": 0.0,
                 "entity_f1": 0.0,
-                "evidence_precision": 0.0,
-                "evidence_recall": 0.0,
-                "evidence_f1": 0.0,
+                "evidence_precision": evidence_precision,
+                "evidence_recall": evidence_recall,
+                "evidence_f1": evidence_f1,
+                "expected_evidence_count": len(expected_evidence),
+                "actual_evidence_count": len(provider_actual_evidence),
             }
         dataset = self._offline_dataset()
         case = self.repository.case_snapshot(case_id)
@@ -2604,8 +2844,16 @@ class PublicDatasetDemoRuntime:
         )
         fixture_scope = f"{scenario_ref}:{self._strategy_version_ref}"
         deployment_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"deployment:{fixture_scope}")
-        data_source_instance_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"data-source:{fixture_scope}")
-        capability_snapshot_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"capability:{fixture_scope}")
+        data_source_instance_id = (
+            self.provider_alert.source_instance_ref
+            if self.provider_backed and self.provider_alert is not None
+            else uuid5(DEMO_RUNTIME_NAMESPACE, f"data-source:{fixture_scope}")
+        )
+        capability_snapshot_id = (
+            self.provider_baseline.capability_snapshot_ref
+            if self.provider_backed and self.provider_baseline is not None
+            else uuid5(DEMO_RUNTIME_NAMESPACE, f"capability:{fixture_scope}")
+        )
         autonomy_policy_version_id = uuid5(
             DEMO_RUNTIME_NAMESPACE,
             f"autonomy:{scenario_ref}:{self._strategy_version_ref}",

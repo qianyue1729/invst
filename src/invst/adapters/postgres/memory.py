@@ -926,6 +926,58 @@ class MemoryCanonicalRepository:
                 )
             return receipts[-1]
 
+    def fail_action(self, *, attempt_id: UUID, error_code: str) -> None:
+        with self._atomic():
+            attempt = self._tables["invst_query.query_attempt"][attempt_id]
+            action = self._tables["invst_query.query_action"][attempt["action_id"]]
+            round_row = self._tables["invst_core.round_record"][action["round_id"]]
+            case = self._tables["invst_core.case_record"][action["case_id"]]
+            attempt.update(
+                {
+                    "state": "FAILED",
+                    "call_finished_at": datetime.now(UTC),
+                    "error_scope": "CASE_SCOPED",
+                    "error_code": error_code,
+                    "provider_error_digest": canonical_digest(
+                        {"attempt_id": str(attempt_id), "error_code": error_code}
+                    ),
+                }
+            )
+            action.update(
+                {
+                    "state": "BLOCKED",
+                    "error_scope": "CASE_SCOPED",
+                    "error_code": error_code,
+                    "lease_owner": None,
+                    "lease_token": None,
+                    "lease_expires_at": None,
+                }
+            )
+            round_row.update(
+                {
+                    "state": "BLOCKED",
+                    "error_scope": "CASE_SCOPED",
+                    "error_code": error_code,
+                    "ended_at": datetime.now(UTC),
+                }
+            )
+            case.update(
+                {
+                    "lifecycle_status": "TERMINAL",
+                    "sop_phase": "TERMINAL",
+                    "investigation_result": "BLOCKED",
+                    "state_version": int(case["state_version"]) + 1,
+                    "block_scope": "CASE_SCOPED",
+                    "terminal_reason_code": error_code,
+                    "terminal_at": datetime.now(UTC),
+                    "waiting_reason": None,
+                    "waiting_ref": None,
+                }
+            )
+            dispatch = self._dispatch_for_case(action["case_id"])
+            dispatch["runtime_status"] = "FAILED"
+            dispatch["terminal_at"] = case["terminal_at"]
+
     def receipts_for_case(self, case_id: UUID) -> list[Row]:
         with self._lock:
             result: list[Row] = []
@@ -1142,17 +1194,34 @@ class MemoryCanonicalRepository:
                 }
             for relation in graph["relations"]:
                 relation_row = dict(relation)
-                if relation_row["relation_id"] in self._tables["invst_core.evidence_relation"]:
-                    continue
-                self._tables["invst_core.evidence_relation"][relation_row["relation_id"]] = (
-                    relation_row
+                existing_relation = next(
+                    (
+                        item
+                        for item in self._tables["invst_core.evidence_relation"].values()
+                        if item["case_id"] == relation_row["case_id"]
+                        and item["from_entity_id"] == relation_row["from_entity_id"]
+                        and item["to_entity_id"] == relation_row["to_entity_id"]
+                        and item["relation_type"] == relation_row["relation_type"]
+                    ),
+                    None,
                 )
-                support_id = new_uuid7()
-                self._tables["invst_core.relation_fact_support"][support_id] = {
-                    "support_id": support_id,
-                    "relation_id": relation_row["relation_id"],
-                    "observed_fact_id": relation_row["support_fact_id"],
-                }
+                if existing_relation is None:
+                    self._tables["invst_core.evidence_relation"][
+                        relation_row["relation_id"]
+                    ] = relation_row
+                    existing_relation = relation_row
+                support_exists = any(
+                    item["relation_id"] == existing_relation["relation_id"]
+                    and item["observed_fact_id"] == relation_row["support_fact_id"]
+                    for item in self._tables["invst_core.relation_fact_support"].values()
+                )
+                if not support_exists:
+                    support_id = new_uuid7()
+                    self._tables["invst_core.relation_fact_support"][support_id] = {
+                        "support_id": support_id,
+                        "relation_id": existing_relation["relation_id"],
+                        "observed_fact_id": relation_row["support_fact_id"],
+                    }
             outbox_id = new_uuid7()
             self._tables["invst_projection.graph_projection_outbox"][outbox_id] = {
                 "outbox_id": outbox_id,
