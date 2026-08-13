@@ -51,6 +51,7 @@ $env:INVST_DEMO_SCENARIO = $Scenario
 $env:INVST_DEMO_POSTGRES_DSN = $PostgresDsn
 if ($Scenario -eq "dedale-apt-2.5g") {
     $env:INVST_PROVIDER_PORT_FACTORY = "invst.providers.dedale.wiring:create_runtime_ports"
+    $env:INVST_DEMO_DISABLE_TOKEN_BUDGET = "true"
 }
 if ($Mode -eq "openai") {
     if (-not $Model) {

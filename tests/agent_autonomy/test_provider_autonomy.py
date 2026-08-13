@@ -155,9 +155,7 @@ class SemanticCompiler:
         )
         arguments = {
             "semantic_activity": request.intent.relation_or_activity,
-            "semantic_entities": [
-                item.canonical_value for item in request.intent.target_entities
-            ],
+            "semantic_entities": [item.canonical_value for item in request.intent.target_entities],
         }
         digest = canonical_digest([str(request.intent_ref), arguments, scope.model_dump()])
         return IntentCompilerResponse(
@@ -174,9 +172,7 @@ class SemanticCompiler:
                     expected_result_contract=ExpectedResultContract(
                         record_paths=["$[*]"], schema_ref="event-record.v1"
                     ),
-                    estimated_usage=EstimatedUsage(
-                        calls=1, rows=5, bytes=4096, cost_units=1
-                    ),
+                    estimated_usage=EstimatedUsage(calls=1, rows=5, bytes=4096, cost_units=1),
                     plan_digest=digest,
                 )
             )
@@ -567,11 +563,55 @@ def test_refinement_duplicate_and_declining_budget_are_typed(tmp_path: Path) -> 
     duplicate = gateway.submit_intents(narrowed, context)
     assert duplicate["error_code"] == "DUPLICATE_QUERY"
 
-    repository.receipts.append(
-        {"record_count": 2, "byte_count": 100, "receipt_id": uuid4()}
-    )
+    repository.receipts.append({"record_count": 2, "byte_count": 100, "receipt_id": uuid4()})
     remaining = gateway._budget_remaining(repository.case_id)
     assert remaining == {"calls": 3, "rows": 18, "bytes": 16_284, "cost_units": 3}
+
+
+def test_provider_conclusion_requires_tree_convergence_and_connected_evidence(
+    tmp_path: Path,
+) -> None:
+    repository = PortRepository()
+    gateway = _gateway(repository, SemanticCompiler(), DemoFileObjectStore(tmp_path / "raw"))
+    fact_id = uuid4()
+    target_id = uuid4()
+    repository.graph["entities"].append(
+        {
+            "entity_id": str(target_id),
+            "entity_type": "HOST",
+            "display_value": "target-host",
+            "deployment_id": str(repository.deployment_id),
+        }
+    )
+    repository.graph["facts"].append(
+        {
+            "fact_id": str(fact_id),
+            "event_time": "2030-01-01T00:00:00Z",
+        }
+    )
+    repository.graph["relations"].append(
+        {
+            "relation_id": str(uuid4()),
+            "from_entity_id": repository.graph["entities"][0]["entity_id"],
+            "to_entity_id": str(target_id),
+            "support_fact_ids": [str(fact_id)],
+        }
+    )
+    repository.tree.update(
+        {
+            "conclusion_ready": False,
+            "gaps": [{"status": "OPEN", "description": "follow the remaining pivot"}],
+        }
+    )
+
+    assert gateway._conclusion_ready(repository.case_id) is False
+    repository.tree.update(
+        {
+            "conclusion_ready": True,
+            "gaps": [{"status": "FILLED", "description": "pivot resolved"}],
+        }
+    )
+    assert gateway._conclusion_ready(repository.case_id) is True
 
 
 def test_empty_receipt_must_be_read_before_review(tmp_path: Path) -> None:
@@ -618,6 +658,79 @@ def test_empty_receipt_must_be_read_before_review(tmp_path: Path) -> None:
     assert raw["record_count"] == 0 and raw["field_digests"] == {}
     accepted = gateway.submit_evidence_review(review, context)
     assert accepted["accepted"] is True
+
+
+def test_provider_review_closes_tree_when_current_gap_and_graph_are_complete(
+    tmp_path: Path,
+) -> None:
+    repository = PortRepository(SopPhase.REVIEWING)
+    fact_id = uuid4()
+    target_id = uuid4()
+    repository.graph["facts"].append(
+        {"fact_id": str(fact_id), "event_time": "2030-01-01T00:00:00Z"}
+    )
+    repository.graph["relations"].append(
+        {
+            "relation_id": str(uuid4()),
+            "from_entity_id": repository.graph["entities"][0]["entity_id"],
+            "to_entity_id": str(target_id),
+            "support_fact_ids": [str(fact_id)],
+        }
+    )
+    current_gap_ref = uuid4()
+    repository.tree["gaps"] = [
+        {
+            "gap_ref": str(current_gap_ref),
+            "status": "PLANNED",
+            "description": "Resolve the current evidence frontier.",
+        }
+    ]
+
+    object_store = DemoFileObjectStore(tmp_path / "raw")
+    metadata = object_store.put_immutable(key="complete-empty", payload=b"[]")
+    receipt_id = uuid4()
+    round_id = uuid4()
+    repository.receipts.append(
+        {
+            "receipt_id": receipt_id,
+            "round_id": round_id,
+            "record_count": 0,
+            "byte_count": 2,
+            "record_index": [],
+            "internal_object_locator": metadata["internal_object_locator"],
+            "asset_source_mode": "APPROVED",
+            "asset_version_or_candidate_digest": "asset-v1",
+        }
+    )
+    gateway = _gateway(repository, SemanticCompiler(), object_store)
+    gateway._planning_outputs[(repository.case_id, round_id)] = {
+        "intents": [{"gap_ref": str(current_gap_ref)}]
+    }
+    context = _context(repository, uuid4())
+    gateway.read_raw_fragment(
+        {
+            "receipt_id": str(receipt_id),
+            "record_selectors": [],
+            "field_paths": [],
+            "purpose": "NORMALIZE_EVENT",
+        },
+        context,
+    )
+
+    accepted = gateway.submit_evidence_review(
+        {
+            "contract_version": "evidence-review-output.v1",
+            "receipt_refs": [str(receipt_id)],
+            "observation_candidates": [],
+            "external_claim_candidates": [],
+            "semantic_inferences": [],
+            "coverage": {"reviewed_record_selectors": [], "skipped": []},
+        },
+        context,
+    )
+
+    assert accepted["accepted"] is True
+    assert repository.commits[-1]["continue_investigation"] is False
     assert repository.commits[-1]["graph"] == {
         "entities": [],
         "facts": [],
@@ -636,9 +749,7 @@ def test_review_uses_issued_field_digests_and_keeps_unbound_inference_out_of_gra
         "target": "peer-host",
         "activity": "connection",
     }
-    metadata = object_store.put_immutable(
-        key="one-record", payload=json.dumps([record]).encode()
-    )
+    metadata = object_store.put_immutable(key="one-record", payload=json.dumps([record]).encode())
     receipt_id = uuid4()
     repository.receipts.append(
         {
@@ -732,9 +843,7 @@ def test_review_uses_issued_field_digests_and_keeps_unbound_inference_out_of_gra
         "coverage": {"reviewed_record_selectors": ["record:0"], "skipped": []},
     }
     tampered = json.loads(json.dumps(review))
-    tampered["observation_candidates"][0]["event_time_binding"]["raw_value_digest"] = (
-        "0" * 64
-    )
+    tampered["observation_candidates"][0]["event_time_binding"]["raw_value_digest"] = "0" * 64
     rejected = gateway.submit_evidence_review(tampered, context)
     assert rejected["error_code"] == "RAW_BINDING_REJECTED"
 

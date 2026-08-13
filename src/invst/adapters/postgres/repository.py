@@ -43,6 +43,7 @@ class PostgresCanonicalRepository:
         deployment_wall_time_ms_limit: int = 28_800_000,
         case_token_limit: int = 262_144,
         case_wall_time_ms_limit: int = 7_200_000,
+        enforce_token_budget: bool = True,
     ) -> None:
         self._dsn = dsn
         self._lease_seconds = lease_seconds
@@ -50,6 +51,7 @@ class PostgresCanonicalRepository:
         self._deployment_wall_time_ms_limit = deployment_wall_time_ms_limit
         self._case_token_limit = case_token_limit
         self._case_wall_time_ms_limit = case_wall_time_ms_limit
+        self._enforce_token_budget = enforce_token_budget
 
     def _connect(self) -> psycopg.Connection[Row]:
         return psycopg.connect(self._dsn, row_factory=dict_row)
@@ -504,8 +506,7 @@ class PostgresCanonicalRepository:
                     Jsonb(
                         {
                             "initial_entities": [
-                                item.model_dump(mode="json")
-                                for item in request.initial_entities
+                                item.model_dump(mode="json") for item in request.initial_entities
                             ]
                         }
                     ),
@@ -942,22 +943,28 @@ class PostgresCanonicalRepository:
                 "case_wall_time_ms": self._case_wall_time_ms_limit,
                 "deployment_tokens": self._deployment_token_limit,
                 "deployment_wall_time_ms": self._deployment_wall_time_ms_limit,
+                "token_budget_enforced": self._enforce_token_budget,
             }
             activation_reservations: list[dict[str, Any]] = []
-            for resource, amount, case_limit, deployment_limit in (
-                (
-                    "TOKENS",
-                    activation_budget["tokens"],
-                    activation_budget["case_tokens"],
-                    activation_budget["deployment_tokens"],
-                ),
+            budget_resources = [
                 (
                     "WALL_TIME_MS",
                     activation_budget["wall_time_ms"],
                     activation_budget["case_wall_time_ms"],
                     activation_budget["deployment_wall_time_ms"],
-                ),
-            ):
+                )
+            ]
+            if self._enforce_token_budget:
+                budget_resources.insert(
+                    0,
+                    (
+                        "TOKENS",
+                        activation_budget["tokens"],
+                        activation_budget["case_tokens"],
+                        activation_budget["deployment_tokens"],
+                    ),
+                )
+            for resource, amount, case_limit, deployment_limit in budget_resources:
                 for scope_type, scope_ref, limit in (
                     ("DEPLOYMENT", UUID(str(case["deployment_id"])), deployment_limit),
                     ("CASE", UUID(str(case["case_id"])), case_limit),
@@ -970,9 +977,7 @@ class PostgresCanonicalRepository:
                         resource=resource,
                         limit=limit,
                         amount=amount,
-                        effect_key=(
-                            f"activation:{activation_id}:{scope_type}:{resource}:reserve"
-                        ),
+                        effect_key=(f"activation:{activation_id}:{scope_type}:{resource}:reserve"),
                     )
                     activation_reservations.append(
                         {
@@ -3102,9 +3107,7 @@ class PostgresCanonicalRepository:
         for scope_type, scope_ref in scopes[:3]:
             action_limit = normalized_limits.get(
                 f"{scope_type.lower()}_actions",
-                base_action_limit * 1024
-                if scope_type == "DEPLOYMENT"
-                else base_action_limit,
+                base_action_limit * 1024 if scope_type == "DEPLOYMENT" else base_action_limit,
             )
             reservation_id = cls._reserve_budget_sql(
                 cursor,
@@ -3143,8 +3146,7 @@ class PostgresCanonicalRepository:
                 reservation_id=UUID(str(reservation["reservation_id"])),
                 actual=int(actual_by_resource[resource]),
                 effect_key=(
-                    f"activation:{activation_id}:{reservation['scope_type']}:"
-                    f"{resource}:{outcome}"
+                    f"activation:{activation_id}:{reservation['scope_type']}:{resource}:{outcome}"
                 ),
             )
 

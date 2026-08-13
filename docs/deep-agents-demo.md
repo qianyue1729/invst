@@ -85,6 +85,13 @@ the deterministic compiler freezes it, the QueryWorker performs real gzip partit
 Receipt-bound canonical evidence can reach the final report. `-Mode offline` remains an isolated
 protocol regression fixture and is not a provider capability result.
 
+The local DEDALE launcher disables the aggregate Token termination budget with
+`INVST_DEMO_DISABLE_TOKEN_BUDGET=true`. Token usage remains audited. The Agent continues through
+new Intent/query/review rounds while the canonical investigation tree still contains `OPEN` or
+`PLANNED` gaps. Conclusion additionally requires a connected Receipt-backed graph path. Read-only
+scope, query/scan limits, model-step limits, tool-call limits, and per-Activation wall time remain
+bounded so an invalid loop cannot run without any operational guard.
+
 If port 5432 is already owned by another PostgreSQL installation, use an isolated project port:
 
 ```powershell

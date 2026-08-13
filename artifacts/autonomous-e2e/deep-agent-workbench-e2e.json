@@ -1,47 +1,65 @@
 {
   "contract_version": "deep-agent-workbench-e2e.v1",
-  "generated_at": "2026-08-13T15:14:00+08:00",
+  "generated_at": "2026-08-13T17:18:30+08:00",
   "status": "PASS",
   "scenario": "dedale-apt-2.5g",
   "model": {
     "mode": "deepseek",
     "model_id": "deepseek-v4-pro",
     "provider_backed": true,
-    "valid_invocations": 13
+    "valid_invocations": 26,
+    "input_tokens": 698895,
+    "output_tokens": 22330,
+    "total_tokens": 721225,
+    "token_budget_enforced": false
   },
   "canonical_run": {
-    "evaluation_run_id": "019ff9f7-41ea-7415-8968-0249d3e4e3ba",
-    "case_id": "019ff9f7-41ea-7b29-9498-3931f077744d",
-    "task_id": "019ff9f7-41ea-78fe-9345-c1f39281da15",
+    "evaluation_run_id": "019ffa63-bc08-7b24-a9a6-d5cde6a15ee1",
+    "case_id": "019ffa63-bc08-7bb4-b2fe-89a8f2a5717c",
+    "task_id": "019ffa63-bc08-7039-b089-d2c6f736b01b",
     "evaluation_state": "TERMINAL",
     "evaluation_validity": "VALID",
+    "eligible_for_capability_metrics": true,
     "case_lifecycle_status": "TERMINAL",
     "investigation_result": "SUCCEEDED",
-    "state_version": 6,
-    "case_event_count": 32
+    "state_version": 8,
+    "case_event_count": 45,
+    "completed_rounds": 2,
+    "conclusion_ready": true,
+    "open_gap_count": 0
   },
   "provider_io": {
-    "query_attempts": 1,
-    "physical_rows_scanned": 355,
-    "physical_bytes_scanned": 546541,
-    "receipts": 1
+    "query_attempts": 2,
+    "physical_rows_scanned": 31833,
+    "physical_bytes_scanned": 9017545,
+    "receipts": 2,
+    "receipt_records": 6
   },
   "canonical_evidence": {
-    "entities": 4,
-    "observed_facts": 1,
-    "relations": 2
+    "entities": 8,
+    "observed_facts": 6,
+    "relations": 6,
+    "conclusion_candidates": 1,
+    "formal_reports": 1,
+    "conclusion_proofs": 1
   },
   "validity_guards": {
     "offline_fallback_used": false,
-    "hidden_truth_exposed": false
+    "hidden_truth_exposed": false,
+    "configuration_digest_matches": true,
+    "token_usage_audited": true,
+    "token_budget_termination_disabled": true
   },
   "browser_acceptance": {
     "url": "http://127.0.0.1:3010",
     "workbench_rendered": true,
-    "case_events_rendered": 32,
+    "token_budget_disabled_badge_rendered": true,
+    "case_events_rendered": 45,
     "evaluation_and_case_refs_rendered": true,
-    "query_attempt_and_receipt_rendered": true,
+    "multi_round_query_attempts_and_receipts_rendered": true,
+    "canonical_tree_convergence_rendered": true,
     "canonical_graph_rendered": true,
+    "conclusion_verifier_rendered": true,
     "formal_report_rendered": true
   }
 }

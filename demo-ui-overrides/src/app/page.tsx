@@ -64,6 +64,7 @@ interface RuntimeProfile {
   model: string;
   provider_backed: boolean;
   evaluation_enabled: boolean;
+  token_budget_enforced: boolean;
   missing_configuration: string[];
   message: string;
 }
@@ -614,6 +615,11 @@ function Workbench({
               ? `${runtime.mode} · ${runtime.model}`
               : "真实模型未就绪"}
           </div>
+          {runtime?.provider_backed && !runtime.token_budget_enforced ? (
+            <div className="rounded-full bg-sky-400/15 px-3 py-1 text-xs font-semibold text-sky-300">
+              Token 总预算关闭
+            </div>
+          ) : null}
           <Button
             variant="ghost"
             size="sm"

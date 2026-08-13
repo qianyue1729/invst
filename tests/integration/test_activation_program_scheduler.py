@@ -84,6 +84,41 @@ def test_scheduler_routes_bootstrap_into_bounded_program_and_records_usage(syste
     }
 
 
+def test_local_provider_can_audit_tokens_without_enforcing_a_token_total(
+    postgres_dsn: str,
+) -> None:
+    repository = PostgresCanonicalRepository(
+        postgres_dsn,
+        enforce_token_budget=False,
+    )
+    system = create_test_system(repository)
+    started = system.supervisor.start_alert_tracing(start_request(system))
+    wakeup = repository.claim_next_wakeup("unbounded-local", case_id=started.case_id)
+    assert wakeup is not None
+    activation = next(
+        item
+        for item in repository.rows("invst_agent.agent_activation")
+        if item["case_id"] == started.case_id
+    )
+    assert activation["budget_json"]["token_budget_enforced"] is False
+    assert {item["resource"] for item in activation["budget_json"]["reservation_refs"]} == {
+        "WALL_TIME_MS"
+    }
+
+    repository.record_activation_usage(
+        activation["activation_id"],
+        input_tokens=2_000_000,
+        output_tokens=100_000,
+        wall_time_ms=1,
+    )
+    stored = next(
+        item
+        for item in repository.rows("invst_agent.agent_activation")
+        if item["activation_id"] == activation["activation_id"]
+    )
+    assert stored["usage_json"]["total_tokens"] == 2_100_000
+
+
 def test_nonretryable_model_failure_closes_activation_and_case(system) -> None:
     started = system.supervisor.start_alert_tracing(start_request(system))
     scheduler = ActivationScheduler(
@@ -142,8 +177,7 @@ def test_postgres_nonretryable_failure_releases_preexecution_budgets(
         if row["case_id"] == started.case_id
     )
     reservation_ids = {
-        str(item["reservation_id"])
-        for item in activation["budget_json"]["reservation_refs"]
+        str(item["reservation_id"]) for item in activation["budget_json"]["reservation_refs"]
     }
     reservations = [
         row

@@ -63,6 +63,11 @@ $env:INVST_DEDALE_SCAN_BYTES = "67108864"
 provider-backed 能力评测。若本机 5432 已被其他 PostgreSQL 占用，可增加
 `-PostgresDsn 'postgresql://invst:invst-dev-only@127.0.0.1:55432/invst'` 使用隔离端口。
 
+本地 DEDALE provider 模式默认设置 `INVST_DEMO_DISABLE_TOKEN_BUDGET=true`：Token 使用仍完整
+审计，但不会作为终止条件。调查会根据未解决 gap 继续产生新 Intent；只有调查树不再含
+`OPEN/PLANNED` gap 且规范图满足连通证据门，才允许请求结论。查询次数、只读范围、单次扫描量、
+模型步数和 Activation 墙钟时间仍保留为防失控边界。
+
 Provider 支持时间、主机、IP、进程、用户名、事件类型及文本条件，并在本地验证场景中从
 物理分区记录得到：
 

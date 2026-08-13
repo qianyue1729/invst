@@ -72,6 +72,10 @@ def runtime_profile() -> dict[str, Any]:
         "model": model,
         "provider_backed": provider_backed,
         "evaluation_enabled": provider_backed,
+        "token_budget_enforced": os.getenv("INVST_DEMO_DISABLE_TOKEN_BUDGET", "true")
+        .strip()
+        .lower()
+        not in {"1", "true", "yes", "on"},
         "missing_configuration": missing,
         "message": (
             "真实模型已连接, 新启动将计入 Provider 能力评测。"
@@ -388,9 +392,7 @@ async def start_evaluation(request: Request) -> JSONResponse:
 async def get_evaluation(request: Request) -> JSONResponse:
     try:
         evaluation_run_id = UUID(request.path_params["evaluation_run_id"])
-        evaluation = await run_in_threadpool(
-            _service(request).get_evaluation, evaluation_run_id
-        )
+        evaluation = await run_in_threadpool(_service(request).get_evaluation, evaluation_run_id)
         return JSONResponse(evaluation.model_dump(mode="json"))
     except (ValueError, EvaluationNotFound) as error:
         return _error("EVALUATION_NOT_FOUND", str(error), 404)
@@ -402,9 +404,7 @@ async def list_case_events(request: Request) -> JSONResponse:
     try:
         case_id = UUID(request.path_params["case_id"])
         after = int(request.query_params.get("after", "0"))
-        events = await run_in_threadpool(
-            _service(request).list_case_events, case_id, after=after
-        )
+        events = await run_in_threadpool(_service(request).list_case_events, case_id, after=after)
         next_cursor = events[-1].sequence if events else after
         return JSONResponse(
             {
@@ -454,9 +454,7 @@ def create_app(evaluation_service: EvaluationService | None = None) -> Starlette
                 methods=["GET"],
             ),
             Route("/workbench/cases/{case_id}/events", list_case_events, methods=["GET"]),
-            Route(
-                "/workbench/cases/{case_id}/snapshot", get_case_snapshot, methods=["GET"]
-            ),
+            Route("/workbench/cases/{case_id}/snapshot", get_case_snapshot, methods=["GET"]),
             Route("/workbench/runtime", get_runtime, methods=["GET"]),
             Route("/workbench/health", health, methods=["GET"]),
         ]

@@ -540,7 +540,7 @@ class PublicDatasetDemoGateway:
         if minimum_relation_count is not None:
             self._minimum_relation_count = int(minimum_relation_count)
         elif self._provider_backed:
-            self._minimum_relation_count = 1
+            self._minimum_relation_count = 2
         else:
             self._minimum_relation_count = int(
                 self._offline_dataset().conclusion["minimum_relation_count"]
@@ -575,9 +575,7 @@ class PublicDatasetDemoGateway:
     def _round_progress(self, rounds: int) -> dict[str, int]:
         return {
             (
-                "committed_round_count"
-                if self._provider_backed
-                else "committed_evidence_rounds"
+                "committed_round_count" if self._provider_backed else "committed_evidence_rounds"
             ): rounds
         }
 
@@ -710,9 +708,21 @@ class PublicDatasetDemoGateway:
 
     def _conclusion_ready(self, case_id: UUID) -> bool:
         case = dict(self._repository.case_snapshot(case_id))
+        tree = self._repository.investigation_tree_at_commit(
+            case_id, UUID(str(case["current_commit_id"]))
+        )
+        if self._provider_backed:
+            unresolved = any(
+                str(item.get("status")) in {"OPEN", "PLANNED"} for item in tree.get("gaps", [])
+            )
+            if not bool(tree.get("conclusion_ready")) or unresolved:
+                return False
         graph = self._repository.canonical_graph_at_commit(
             case_id, UUID(str(case["current_commit_id"]))
         )
+        return self._graph_meets_conclusion_minimum(graph)
+
+    def _graph_meets_conclusion_minimum(self, graph: Mapping[str, Any]) -> bool:
         fact_time = {str(item["fact_id"]): str(item["event_time"]) for item in graph["facts"]}
         adjacency: dict[str, list[tuple[str, str]]] = {}
         for relation in graph["relations"]:
@@ -742,6 +752,37 @@ class PublicDatasetDemoGateway:
             default=0,
         )
         return longest >= self._minimum_relation_count
+
+    def _review_requires_more_investigation(
+        self,
+        case_id: UUID,
+        *,
+        graph_delta: Mapping[str, Any],
+        output: EvidenceReviewOutput,
+        planning_output: Mapping[str, Any] | None,
+    ) -> bool:
+        """Keep investigating only while a real frontier or evidence deficit remains."""
+
+        case = dict(self._repository.case_snapshot(case_id))
+        commit_id = UUID(str(case["current_commit_id"]))
+        tree = self._repository.investigation_tree_at_commit(case_id, commit_id)
+        planned_gap_refs = {
+            str(intent["gap_ref"]) for intent in (planning_output or {}).get("intents", [])
+        }
+        unresolved_after_current_round = any(
+            str(gap.get("status")) in {"OPEN", "PLANNED"}
+            and str(gap.get("gap_ref")) not in planned_gap_refs
+            for gap in tree.get("gaps", [])
+        )
+        if unresolved_after_current_round or output.semantic_inferences:
+            return True
+
+        current_graph = self._repository.canonical_graph_at_commit(case_id, commit_id)
+        combined_graph = {
+            "facts": [*current_graph["facts"], *graph_delta["facts"]],
+            "relations": [*current_graph["relations"], *graph_delta["relations"]],
+        }
+        return not self._graph_meets_conclusion_minimum(combined_graph)
 
     def handlers(self) -> dict[str, Any]:
         return {
@@ -803,8 +844,7 @@ class PublicDatasetDemoGateway:
         elif self._compiler is not None:
             assert self._provider_alert is not None
             result["authorized_initial_entities"] = [
-                item.model_dump(mode="json")
-                for item in self._provider_alert.initial_entities
+                item.model_dump(mode="json") for item in self._provider_alert.initial_entities
             ]
             vocabulary = getattr(self._compiler, "intent_vocabulary", None)
             if isinstance(vocabulary, Mapping):
@@ -1135,9 +1175,7 @@ class PublicDatasetDemoGateway:
                 response.root if isinstance(response.root, IntentRefinementFeedback) else None
             )
             compiled_plan = (
-                response.root.query_plan
-                if isinstance(response.root, CompiledQueryPlan)
-                else None
+                response.root.query_plan if isinstance(response.root, CompiledQueryPlan) else None
             )
             compiler_result_json = response.model_dump(mode="json")
         if refinement is not None:
@@ -1378,14 +1416,21 @@ class PublicDatasetDemoGateway:
                 }
         else:
             graph = {"entities": [], "facts": [], "relations": []}
+        planning_output = self._planning_outputs.get(
+            (context.case_id, UUID(str(receipt["round_id"])))
+        )
+        continue_investigation = self._review_requires_more_investigation(
+            context.case_id,
+            graph_delta=graph,
+            output=output,
+            planning_output=planning_output,
+        )
         commit_id = self._repository.commit_round(
             activation_id=context.activation_id,
             graph=graph,
-            continue_investigation=True,
+            continue_investigation=continue_investigation,
             expected_state_version=context.expected_state_version,
-            planning_output=self._planning_outputs.get(
-                (context.case_id, UUID(str(receipt["round_id"])))
-            ),
+            planning_output=planning_output,
             evidence_review_output=output.model_dump(mode="json"),
             model_invocation_id=context.current_model_invocation_id,
         )
@@ -2033,8 +2078,7 @@ class PublicDatasetDemoRuntime:
         self.evaluation_failure_reason: str | None = None
         offline_model = provider_key.lower().startswith("offlinedemochatmodel:")
         model_identity = (
-            f"{type(model).__module__}.{type(model).__name__}:"
-            f"{getattr(model, '_llm_type', '')}"
+            f"{type(model).__module__}.{type(model).__name__}:{getattr(model, '_llm_type', '')}"
         ).lower()
         non_provider_model = "offline" in model_identity or "fake" in model_identity
         if self.provider_backed and offline_model:
@@ -2072,6 +2116,9 @@ class PublicDatasetDemoRuntime:
                 _integer_env("INVST_PROVIDER_CASE_TOKEN_LIMIT", 2_097_152)
                 if self.provider_backed
                 else 262_144
+            ),
+            enforce_token_budget=not (
+                self.provider_backed and _boolean_env("INVST_DEMO_DISABLE_TOKEN_BUDGET", True)
             ),
         )
         self._dataset = None if self.provider_backed else load_public_dataset()
@@ -2146,7 +2193,7 @@ class PublicDatasetDemoRuntime:
             compiler=(provider_ports.compiler if provider_ports is not None else None),
             provider_budget=(self._provider_budget() if self.provider_backed else None),
             minimum_relation_count=(
-                _integer_env("INVST_PROVIDER_MIN_RELATIONS", 1) if self.provider_backed else None
+                _integer_env("INVST_PROVIDER_MIN_RELATIONS", 2) if self.provider_backed else None
             ),
         )
         self.max_scheduler_steps = max(
@@ -2206,9 +2253,7 @@ class PublicDatasetDemoRuntime:
             retryable_error=self._retryable_model_error,
         )
         self._model_retry_failures = 0
-        self._model_retry_limit = _nonnegative_integer_env(
-            "INVST_PROVIDER_MODEL_RETRY_LIMIT", 2
-        )
+        self._model_retry_limit = _nonnegative_integer_env("INVST_PROVIDER_MODEL_RETRY_LIMIT", 2)
         self._lock = RLock()
 
     @classmethod
@@ -2408,11 +2453,7 @@ class PublicDatasetDemoRuntime:
                 self.repository,
                 activation_id=UUID(str(activation["activation_id"])),
                 excluded_tools_by_phase=(
-                    {
-                        SopPhase.REVIEWING: frozenset(
-                            {GatewayToolName.GET_ASSET_SEMANTICS.value}
-                        )
-                    }
+                    {SopPhase.REVIEWING: frozenset({GatewayToolName.GET_ASSET_SEMANTICS.value})}
                     if self.provider_backed
                     else None
                 ),
@@ -2722,9 +2763,7 @@ class PublicDatasetDemoRuntime:
                 if str(fact["fact_id"]) not in report_fact_refs:
                     continue
                 normalized = fact.get("normalized_payload", {})
-                provider_actual_evidence.update(
-                    map(str, normalized.get("observation_refs", []))
-                )
+                provider_actual_evidence.update(map(str, normalized.get("observation_refs", [])))
                 if normalized.get("observation_ref"):
                     provider_actual_evidence.add(str(normalized["observation_ref"]))
 
@@ -2732,11 +2771,7 @@ class PublicDatasetDemoRuntime:
                 true_positive = len(expected.intersection(actual))
                 precision = true_positive / len(actual) if actual else 0.0
                 recall = true_positive / len(expected) if expected else 1.0
-                f1 = (
-                    2 * precision * recall / (precision + recall)
-                    if precision + recall
-                    else 0.0
-                )
+                f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
                 return precision, recall, f1
 
             evidence_precision, evidence_recall, evidence_f1 = measures(
@@ -2745,11 +2780,7 @@ class PublicDatasetDemoRuntime:
             return {
                 "contract_version": "provider-post-run-hidden-evaluation.v1",
                 "status": (
-                    "PASS"
-                    if valid and evidence_recall > 0
-                    else "FAIL"
-                    if valid
-                    else "INVALID"
+                    "PASS" if valid and evidence_recall > 0 else "FAIL" if valid else "INVALID"
                 ),
                 "provider_backed": True,
                 "valid_model_invocation_count": invocation_count,
@@ -2937,6 +2968,17 @@ def _integer_env(name: str, default: int) -> int:
     if value < 1:
         raise RuntimeError(f"{name} must be >= 1")
     return value
+
+
+def _boolean_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise RuntimeError(f"{name} must be a boolean")
 
 
 def _nonnegative_integer_env(name: str, default: int) -> int:

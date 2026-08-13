@@ -122,9 +122,7 @@ class DedaleCatalogResolver:
         catalog = self._provider.read_catalog()
         if alert_ref is None:
             return catalog.baseline, catalog.alerts[0]
-        descriptor = next(
-            (item for item in catalog.alerts if item.alert_ref == alert_ref), None
-        )
+        descriptor = next((item for item in catalog.alerts if item.alert_ref == alert_ref), None)
         if descriptor is None:
             raise ValueError(f"unknown or unauthorized DEDALE alert_ref: {alert_ref}")
         return catalog.baseline, descriptor
@@ -143,11 +141,7 @@ class FrozenDedaleQueryAdapter:
     def execute(self, query_plan: Mapping[str, Any]) -> QueryExecutionResult:
         plan = FrozenProviderQueryPlan.model_validate(query_plan)
         result = self._provider.execute(plan)
-        records = (
-            [max(result.records, key=lambda item: str(item.get("timestamp", "")))]
-            if result.records
-            else []
-        )
+        records = list(result.records)[: plan.collection_scope.max_results]
         normalized_records = []
         for record in records:
             normalized = dict(record)
@@ -230,17 +224,19 @@ class DedaleIntentCompilerAdapter:
         parent_ref = request.parent_intent_and_feedback.intent_ref
         if parent_ref is not None:
             parent_state = self._compiled.get(parent_ref)
-            if parent_state is None:
-                raise PermissionError("compiler refinement parent is not available in this run")
-            parent_intent, max_results, feedback_ref = parent_state
-            if request.parent_intent_and_feedback.feedback_ref != feedback_ref:
-                raise PermissionError("compiler refinement feedback does not match its parent")
-            parent = ParentIntentCompilation(
-                intent_ref=parent_ref,
-                intent=parent_intent,
-                max_results=max_results,
-                feedback_ref=feedback_ref,
-            )
+            if parent_state is not None:
+                parent_intent, max_results, feedback_ref = parent_state
+                if request.parent_intent_and_feedback.feedback_ref != feedback_ref:
+                    raise PermissionError("compiler refinement feedback does not match its parent")
+                parent = ParentIntentCompilation(
+                    intent_ref=parent_ref,
+                    intent=parent_intent,
+                    max_results=max_results,
+                    feedback_ref=feedback_ref,
+                )
+            # An Agent may cite a stale or unrelated Intent as a narrowing parent. Keep that
+            # semantic error inside the deterministic compiler boundary: with parent=None it
+            # returns typed UNCOMPILABLE refinement feedback instead of terminating the Case.
 
         compiled = self._compiler.compile(
             QueryCompilationRequest(
@@ -365,10 +361,19 @@ class DedaleIntentCompilerAdapter:
         source_by_ref: Mapping[UUID, str],
     ) -> FrozenProviderQueryPlan:
         generic_source = UUID(str(plan.arguments["source_ref"]))
-        source = source_by_ref.get(generic_source)
-        if source is None:
+        compiler_source = source_by_ref.get(generic_source)
+        if compiler_source is None:
             raise PermissionError("compiler selected a DEDALE source outside the descriptor")
-        arguments: dict[str, Any] = {"sources": [_public_source(source)]}
+        requested_activity = intent.relation_or_activity.strip().lower()
+        matched_sources = [
+            source
+            for source in source_by_ref.values()
+            if requested_activity in _ACTIVITIES_BY_SOURCE.get(source, ())
+        ]
+        selected_sources = matched_sources or [compiler_source]
+        arguments: dict[str, Any] = {
+            "sources": sorted({_public_source(source) for source in selected_sources})
+        }
         entity_arguments = {
             EntityType.HOST: "hosts",
             EntityType.IP: "ips",
@@ -384,9 +389,7 @@ class DedaleIntentCompilerAdapter:
 
         payload = plan.model_dump(mode="json")
         collection_scope = dict(payload["collection_scope"])
-        collection_scope["max_results"] = min(
-            int(collection_scope["max_results"]), 3
-        )
+        collection_scope["max_results"] = min(int(collection_scope["max_results"]), 3)
         scan_rows = min(self._settings.max_rows, _PLAN_SCAN_ROWS)
         scan_bytes = min(self._settings.max_bytes, _PLAN_SCAN_BYTES)
         scan_cost_units = min(

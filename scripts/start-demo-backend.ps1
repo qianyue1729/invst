@@ -16,6 +16,7 @@ $env:INVST_DEMO_MODE = $Mode
 $env:INVST_DEMO_SCENARIO = $Scenario
 if ($Scenario -eq "dedale-apt-2.5g") {
     $env:INVST_PROVIDER_PORT_FACTORY = "invst.providers.dedale.wiring:create_runtime_ports"
+    $env:INVST_DEMO_DISABLE_TOKEN_BUDGET = "true"
 }
 & (Join-Path $PSScriptRoot "setup-demo-dataset.ps1") -Scenario $Scenario
 & (Join-Path $PSScriptRoot "setup-demo-postgres.ps1") -Dsn $PostgresDsn
