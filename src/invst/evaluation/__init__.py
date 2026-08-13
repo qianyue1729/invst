@@ -1,0 +1,55 @@
+"""Public black-box autonomy evaluation API."""
+
+from invst.evaluation.blackbox import (
+    classify_provider_error,
+    evaluate_run,
+    evaluate_suite,
+    evidence_metrics,
+    forbidden_model_context_paths,
+    forbidden_query_plan_paths,
+)
+from invst.evaluation.capture import ModelContextCapture
+from invst.evaluation.models import (
+    AutonomyRunTrace,
+    CompilationTrace,
+    EvaluationMode,
+    EvaluationStatus,
+    EvaluationSuiteReport,
+    EvidenceMetrics,
+    EvidenceTrace,
+    IntentTrace,
+    ModelInvocationTrace,
+    ModeMetrics,
+    ProviderOutcome,
+    ProviderQueryTrace,
+    QueryActionTrace,
+    ResourceMetrics,
+    RunEvaluationReport,
+    WorkerAttemptTrace,
+)
+
+__all__ = [
+    "AutonomyRunTrace",
+    "CompilationTrace",
+    "EvaluationMode",
+    "EvaluationStatus",
+    "EvaluationSuiteReport",
+    "EvidenceMetrics",
+    "EvidenceTrace",
+    "IntentTrace",
+    "ModeMetrics",
+    "ModelContextCapture",
+    "ModelInvocationTrace",
+    "ProviderOutcome",
+    "ProviderQueryTrace",
+    "QueryActionTrace",
+    "ResourceMetrics",
+    "RunEvaluationReport",
+    "WorkerAttemptTrace",
+    "classify_provider_error",
+    "evaluate_run",
+    "evaluate_suite",
+    "evidence_metrics",
+    "forbidden_model_context_paths",
+    "forbidden_query_plan_paths",
+]
