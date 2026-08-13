@@ -1,0 +1,47 @@
+{
+  "contract_version": "deep-agent-workbench-e2e.v1",
+  "generated_at": "2026-08-13T15:14:00+08:00",
+  "status": "PASS",
+  "scenario": "dedale-apt-2.5g",
+  "model": {
+    "mode": "deepseek",
+    "model_id": "deepseek-v4-pro",
+    "provider_backed": true,
+    "valid_invocations": 13
+  },
+  "canonical_run": {
+    "evaluation_run_id": "019ff9f7-41ea-7415-8968-0249d3e4e3ba",
+    "case_id": "019ff9f7-41ea-7b29-9498-3931f077744d",
+    "task_id": "019ff9f7-41ea-78fe-9345-c1f39281da15",
+    "evaluation_state": "TERMINAL",
+    "evaluation_validity": "VALID",
+    "case_lifecycle_status": "TERMINAL",
+    "investigation_result": "SUCCEEDED",
+    "state_version": 6,
+    "case_event_count": 32
+  },
+  "provider_io": {
+    "query_attempts": 1,
+    "physical_rows_scanned": 355,
+    "physical_bytes_scanned": 546541,
+    "receipts": 1
+  },
+  "canonical_evidence": {
+    "entities": 4,
+    "observed_facts": 1,
+    "relations": 2
+  },
+  "validity_guards": {
+    "offline_fallback_used": false,
+    "hidden_truth_exposed": false
+  },
+  "browser_acceptance": {
+    "url": "http://127.0.0.1:3010",
+    "workbench_rendered": true,
+    "case_events_rendered": 32,
+    "evaluation_and_case_refs_rendered": true,
+    "query_attempt_and_receipt_rendered": true,
+    "canonical_graph_rendered": true,
+    "formal_report_rendered": true
+  }
+}

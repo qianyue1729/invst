@@ -188,12 +188,7 @@ def test_dedale_cannot_fall_back_to_offline_hidden_rounds(
     postgres_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifest = (
-        PROJECT_ROOT
-        / ".demo"
-        / "datasets"
-        / DEDALE_SCENARIO_ID
-        / "partitioned"
-        / "manifest.json"
+        PROJECT_ROOT / ".demo" / "datasets" / DEDALE_SCENARIO_ID / "partitioned" / "manifest.json"
     )
     if not manifest.is_file():
         pytest.skip("local DEDALE partitions are not installed")
@@ -255,6 +250,10 @@ def test_demo_graph_streams_each_outer_investigation_step(postgres_dsn: str) -> 
         expected_progress_kinds.extend(["ACTIVATION_YIELDED", "RECEIPT_STORED"])
     expected_progress_kinds.extend(["ACTIVATION_TERMINAL", "REPORT_READY"])
     assert [event["kind"] for event in progress] == expected_progress_kinds
+    started_output = updates[0]["start_investigation"]
+    assert "evaluation_run_id" in started_output
+    assert started_output["evaluation_run_id"] is None
+    assert started_output["case_id"] == progress[0]["case_id"]
     rendered = json.dumps(updates, default=str)
     assert "internal_object_locator" not in rendered
     assert "wrapped_dek" not in rendered

@@ -10,15 +10,15 @@ memory authority. External evidence reads are executed by the host-owned QueryWo
 
 ## Start
 
-Requirements: Python 3.13, `uv`, Docker or an existing PostgreSQL on `127.0.0.1:5432`, Node.js,
-and Yarn 1.x.
+Requirements: Python 3.13, `uv`, Docker or a compatible PostgreSQL, Node.js, and Yarn 1.x.
 
 ```powershell
 .\scripts\start-demo.ps1 -Mode auto
 ```
 
-The script prepares the UI, downloads the pinned demo scenario, applies PostgreSQL migrations,
-and starts:
+The script clones the pinned upstream UI, applies and SHA-256 verifies the tracked
+`demo-ui-overrides/` Workbench overlay, downloads the pinned demo scenario, applies PostgreSQL
+migrations, and starts:
 
 - LangGraph API: `http://127.0.0.1:2024`
 - Deep Agents UI: `http://127.0.0.1:3000`
@@ -77,17 +77,34 @@ preparer still rejects every object whose pinned byte size or MD5 differs from t
 
 ```powershell
 .\scripts\setup-demo-dataset.ps1 -Scenario dedale-apt-2.5g
-.\scripts\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g -NoBrowser
+.\scripts\start-demo.ps1 -Mode deepseek -Scenario dedale-apt-2.5g -NoBrowser
+```
+
+This is the provider-backed autonomous path. The model creates each InvestigationIntent at runtime;
+the deterministic compiler freezes it, the QueryWorker performs real gzip partition I/O, and only
+Receipt-bound canonical evidence can reach the final report. `-Mode offline` remains an isolated
+protocol regression fixture and is not a provider capability result.
+
+If port 5432 is already owned by another PostgreSQL installation, use an isolated project port:
+
+```powershell
+.\scripts\start-demo.ps1 -Mode deepseek -Scenario dedale-apt-2.5g `
+  -PostgresDsn 'postgresql://invst:invst-dev-only@127.0.0.1:55432/invst'
 ```
 
 For product-manager access on a trusted LAN, bind to the machine's LAN address (and allow the two
 ports in the local firewall if needed):
 
 ```powershell
-.\scripts\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g `
+.\scripts\start-demo.ps1 -Mode deepseek -Scenario dedale-apt-2.5g `
   -ListenAddress 0.0.0.0 -BackendListenAddress 127.0.0.1 `
   -BackendPort 2027 -UiPort 3000 -NoBrowser
 ```
+
+The browser connects to the UI only. The Next.js same-origin `/langgraph` proxy keeps the LangGraph
+API bound to loopback, so model credentials and the PostgreSQL port are not exposed on the LAN.
+The Workbench persists its active thread reference in browser-local storage, resumes canonical
+state after refresh, reads CaseEvents with a cursor, and corrects a gap from the exact Case snapshot.
 
 DEDALE now uses a field-aware raw Provider. A compiled query prunes partitions by source, date, and
 optionally host, then parses real gzip-JSONL rows and applies time, host, IP, process, username,

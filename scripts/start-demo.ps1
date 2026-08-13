@@ -7,6 +7,7 @@ param(
     [string]$Scenario = "agentcyberrange-range6",
     [int]$BackendPort = 2024,
     [int]$UiPort = 3000,
+    [string]$PostgresDsn = "postgresql://invst:invst-dev-only@127.0.0.1:5432/invst",
     [string]$ListenAddress = "127.0.0.1",
     [string]$BackendListenAddress = "127.0.0.1",
     [switch]$SkipDatasetSetup,
@@ -34,7 +35,7 @@ else {
 if (-not $SkipDatasetSetup) {
     & (Join-Path $PSScriptRoot "setup-demo-dataset.ps1") -Scenario $Scenario
 }
-& (Join-Path $PSScriptRoot "setup-demo-postgres.ps1")
+& (Join-Path $PSScriptRoot "setup-demo-postgres.ps1") -Dsn $PostgresDsn
 
 if (-not (Test-Path $runPath)) {
     New-Item -ItemType Directory -Path $runPath | Out-Null
@@ -47,7 +48,10 @@ $uiErr = Join-Path $runPath "ui.stderr.log"
 $env:PYTHONUTF8 = "1"
 $env:INVST_DEMO_MODE = $Mode
 $env:INVST_DEMO_SCENARIO = $Scenario
-$env:INVST_DEMO_POSTGRES_DSN = "postgresql://invst:invst-dev-only@127.0.0.1:5432/invst"
+$env:INVST_DEMO_POSTGRES_DSN = $PostgresDsn
+if ($Scenario -eq "dedale-apt-2.5g") {
+    $env:INVST_PROVIDER_PORT_FACTORY = "invst.providers.dedale.wiring:create_runtime_ports"
+}
 if ($Mode -eq "openai") {
     if (-not $Model) {
         $Model = $env:INVST_DEMO_MODEL

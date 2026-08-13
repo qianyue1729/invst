@@ -42,6 +42,7 @@ class DemoState(MessagesState):
 
     alert_ref: NotRequired[str]
     evaluation_profile: NotRequired[str]
+    evaluation_run_id: NotRequired[str | None]
     provider_baseline_id: NotRequired[str]
     investigation: NotRequired[dict[str, Any]]
     files: NotRequired[dict[str, str]]
@@ -713,12 +714,8 @@ def _restore_ai_message(message: BaseMessage, reverse: dict[str, str]) -> BaseMe
         return message
 
     aliases = {
-        "gateway_dev_tool_read_raw_fragment": (
-            GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value
-        ),
-        "gateway.dev_tool_read_raw_fragment": (
-            GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value
-        ),
+        "gateway_dev_tool_read_raw_fragment": (GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value),
+        "gateway.dev_tool_read_raw_fragment": (GatewayToolName.READ_RAW_EVIDENCE_FRAGMENT.value),
     }
 
     def restored_name(name: str) -> str:
@@ -726,8 +723,7 @@ def _restore_ai_message(message: BaseMessage, reverse: dict[str, str]) -> BaseMe
         return aliases.get(restored, restored)
 
     tool_calls = [
-        {**tool_call, "name": restored_name(tool_call["name"])}
-        for tool_call in message.tool_calls
+        {**tool_call, "name": restored_name(tool_call["name"])} for tool_call in message.tool_calls
     ]
     invalid_tool_calls = []
     for tool_call in message.invalid_tool_calls:
@@ -1049,11 +1045,24 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         )
         task_id = str(started.task_id)
         case_id = str(started.case_id)
-        investigation = await asyncio.to_thread(active_runtime.workbench_snapshot, started.case_id)
+        evaluation_run_id = (
+            str(started.evaluation_run_id) if started.evaluation_run_id is not None else None
+        )
+        try:
+            investigation = await asyncio.to_thread(
+                active_runtime.workbench_snapshot, started.case_id
+            )
+        except Exception:
+            if active_runtime.provider_backed:
+                await asyncio.to_thread(
+                    active_runtime.finalize_provider_failure, case_id=started.case_id
+                )
+            raise
         event = {
             "kind": "CASE_STARTED",
             "task_id": task_id,
             "case_id": case_id,
+            "evaluation_run_id": evaluation_run_id,
             "alert_ref": active_runtime.alert_ref,
             "provider_baseline_id": active_runtime.provider_baseline_id,
             "provider_backed": active_runtime.provider_backed,
@@ -1063,6 +1072,7 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         return {
             "task_id": task_id,
             "case_id": case_id,
+            "evaluation_run_id": evaluation_run_id,
             "alert_ref": active_runtime.alert_ref,
             "evaluation_profile": evaluation_profile,
             "provider_baseline_id": active_runtime.provider_baseline_id,
@@ -1097,11 +1107,16 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
             raise RuntimeError("observable demo state is missing case_id")
         case_id = UUID(case_ref)
         activation_no = int(state.get("activation_count", 0)) + 1
-        step = await asyncio.to_thread(
-            active_runtime.run_activation_step,
-            case_id=case_id,
-            activation_no=activation_no,
-        )
+        try:
+            step = await asyncio.to_thread(
+                active_runtime.run_activation_step,
+                case_id=case_id,
+                activation_no=activation_no,
+            )
+        except Exception:
+            if active_runtime.provider_backed:
+                await asyncio.to_thread(active_runtime.finalize_provider_failure, case_id=case_id)
+            raise
         frontier_total = active_runtime.gateway.total_frontiers
         if step.next_step == "finalize":
             completed, active = 1 + frontier_total * 2 + 1, 1 + frontier_total * 2 + 1
@@ -1171,7 +1186,12 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         if case_ref is None:
             raise RuntimeError("observable demo state is missing case_id")
         case_id = UUID(case_ref)
-        step = await asyncio.to_thread(active_runtime.run_worker_step, case_id=case_id)
+        try:
+            step = await asyncio.to_thread(active_runtime.run_worker_step, case_id=case_id)
+        except Exception:
+            if active_runtime.provider_backed:
+                await asyncio.to_thread(active_runtime.finalize_provider_failure, case_id=case_id)
+            raise
         frontier_total = active_runtime.gateway.total_frontiers
         completed = 1 + (step.round_no - 1) * 2 + 1
         active = completed

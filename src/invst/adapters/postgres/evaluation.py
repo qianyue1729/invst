@@ -4,6 +4,7 @@
 # pyright: reportReturnType=false
 """PostgreSQL persistence for provider-backed evaluations and CaseEvents."""
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -173,9 +174,7 @@ class PostgresEvaluationRepository:
                 ):
                     raise CatalogStale("provider alert changed under an existing version")
 
-    def find_catalog_entry(
-        self, command: StartEvaluationCommand
-    ) -> ProviderCatalogSnapshot | None:
+    def find_catalog_entry(self, command: StartEvaluationCommand) -> ProviderCatalogSnapshot | None:
         with self._connect() as connection, connection.cursor() as cursor:
             baseline = self._load_baseline(cursor, command.provider_baseline_ref)
             if baseline is None:
@@ -674,9 +673,7 @@ class PostgresEvaluationRepository:
             EvaluationInvalidReason.MODEL_CALL_ZERO not in reasons
         ):
             reasons.append(EvaluationInvalidReason.MODEL_CALL_ZERO)
-        if hidden_truth_exposed and (
-            EvaluationInvalidReason.HIDDEN_TRUTH_EXPOSED not in reasons
-        ):
+        if hidden_truth_exposed and (EvaluationInvalidReason.HIDDEN_TRUTH_EXPOSED not in reasons):
             reasons.append(EvaluationInvalidReason.HIDDEN_TRUTH_EXPOSED)
         if not configuration_digest_matches and (
             EvaluationInvalidReason.CONFIGURATION_DRIFT not in reasons
@@ -1048,28 +1045,66 @@ class PostgresEvaluationRepository:
             tree = None
             graph = None
             report = None
+            queries: list[Row] = []
+            receipts: list[Row] = []
             if head["commit_id"] is not None:
                 cursor.execute(
                     """
-                    SELECT tree_document FROM invst_core.investigation_tree_version
-                    WHERE case_id = %s AND commit_id = %s
+                    SELECT cc.commit_seq, tree.tree_document
+                    FROM invst_core.case_commit cc
+                    JOIN invst_core.investigation_tree_version tree
+                      ON tree.case_id = cc.case_id AND tree.commit_id = cc.commit_id
+                    WHERE cc.case_id = %s AND cc.commit_id = %s
                     """,
                     (case_id, head["commit_id"]),
                 )
                 tree_row = cursor.fetchone()
+                if tree_row is None:
+                    raise EventCursorError("EVENT_STREAM_GAP: exact commit snapshot is unavailable")
+                commit_seq = int(tree_row["commit_seq"])
+                tree = tree_row["tree_document"]
                 cursor.execute(
                     """
-                    SELECT graph_version, entity_count, relation_count, fact_count, digest
-                    FROM invst_core.evidence_graph_version
-                    WHERE case_id = %s AND commit_id = %s
+                    SELECT * FROM invst_core.evidence_entity
+                    WHERE case_id = %s AND first_commit_seq <= %s
                     """,
-                    (case_id, head["commit_id"]),
+                    (case_id, commit_seq),
                 )
-                graph_row = cursor.fetchone()
-                if tree_row is None or graph_row is None:
-                    raise EventCursorError("EVENT_STREAM_GAP: exact commit snapshot is unavailable")
-                tree = tree_row["tree_document"]
-                graph = graph_row
+                entities = cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT fact.* FROM invst_core.observed_fact fact
+                    JOIN invst_core.case_commit cc ON cc.commit_id = fact.admitted_commit_id
+                    WHERE fact.case_id = %s AND cc.commit_seq <= %s
+                    """,
+                    (case_id, commit_seq),
+                )
+                facts = cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT relation.*,
+                           COALESCE(jsonb_agg(support.observed_fact_id::text)
+                             FILTER (WHERE support.observed_fact_id IS NOT NULL), '[]')
+                             AS support_fact_ids
+                    FROM invst_core.evidence_relation relation
+                    LEFT JOIN invst_core.relation_fact_support support USING (relation_id)
+                    WHERE relation.case_id = %s AND relation.first_commit_seq <= %s
+                    GROUP BY relation.relation_id
+                    """,
+                    (case_id, commit_seq),
+                )
+                relations = cursor.fetchall()
+                graph = {
+                    name: sorted(
+                        json.loads(json.dumps(rows, default=str, sort_keys=True)),
+                        key=canonical_digest,
+                    )
+                    for name, rows in (
+                        ("entities", entities),
+                        ("facts", facts),
+                        ("relations", relations),
+                    )
+                }
                 canonical = {
                     "state_version": head["state_version"],
                     "commit_id": head["commit_id"],
@@ -1083,6 +1118,64 @@ class PostgresEvaluationRepository:
                 report_row = cursor.fetchone()
                 report = report_row["report_json"] if report_row else None
 
+                cursor.execute(
+                    """
+                    SELECT action.action_id, action.round_id, rr.round_no, action.state,
+                           action.plan_digest, action.query_plan_json,
+                           intent.intent_id, intent.client_ref,
+                           intent.intent_json, intent.status AS intent_status
+                    FROM invst_query.query_action action
+                    JOIN invst_core.round_record rr USING (round_id)
+                    LEFT JOIN invst_query.investigation_intent intent USING (intent_id)
+                    WHERE action.case_id = %s
+                    ORDER BY rr.round_no, action.created_at
+                    """,
+                    (case_id,),
+                )
+                query_rows = cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT attempt_id, action_id, attempt_no, state,
+                           actual_calls, actual_rows, actual_bytes, actual_cost_units,
+                           error_scope, error_code, provider_error_digest
+                    FROM invst_query.query_attempt
+                    WHERE action_id IN (
+                        SELECT action_id FROM invst_query.query_action WHERE case_id = %s
+                    )
+                    ORDER BY action_id, attempt_no
+                    """,
+                    (case_id,),
+                )
+                attempts_by_action: dict[str, list[Row]] = {}
+                for attempt in cursor.fetchall():
+                    attempts_by_action.setdefault(str(attempt["action_id"]), []).append(attempt)
+                for query in query_rows:
+                    queries.append(
+                        {
+                            **query,
+                            "attempts": attempts_by_action.get(str(query["action_id"]), []),
+                        }
+                    )
+
+                cursor.execute(
+                    """
+                    SELECT receipt.receipt_id, receipt.attempt_id,
+                           action.action_id, action.round_id, rr.round_no,
+                           receipt.content_sha256, receipt.schema_fingerprint,
+                           receipt.collection_scope_json, receipt.record_count,
+                           receipt.byte_count, receipt.record_index_json,
+                           receipt.validation_status, receipt.created_at
+                    FROM invst_query.receipt receipt
+                    JOIN invst_query.query_action action
+                      ON action.canonical_receipt_id = receipt.receipt_id
+                    JOIN invst_core.round_record rr USING (round_id)
+                    WHERE receipt.case_id = %s AND receipt.validation_status = 'VALID'
+                    ORDER BY rr.round_no
+                    """,
+                    (case_id,),
+                )
+                receipts = cursor.fetchall()
+
             return {
                 "contract_version": "workbench-case-snapshot.v1",
                 "evaluation_run_id": head["evaluation_run_id"],
@@ -1092,6 +1185,8 @@ class PostgresEvaluationRepository:
                 "canonical": canonical,
                 "tree": tree,
                 "graph": graph,
+                "queries": queries,
+                "receipts": receipts,
                 "report": report,
             }
 

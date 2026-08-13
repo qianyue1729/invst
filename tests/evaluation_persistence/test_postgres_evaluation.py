@@ -108,6 +108,14 @@ def test_new_runs_are_independent_and_case_events_resume_idempotently(
 
     snapshot = service.get_case_snapshot(first.evaluation.case_id)
     assert snapshot["evaluation_run_id"] == first.evaluation.evaluation_run_id
+    assert snapshot["case_id"] == first.evaluation.case_id
+    assert snapshot["canonical"] is not None
+    assert snapshot["graph"] == {
+        "entities": [],
+        "facts": [],
+        "relations": [],
+    }
+    assert snapshot["receipts"] == []
     assert snapshot["report"] is None
 
 

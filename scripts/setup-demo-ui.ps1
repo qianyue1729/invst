@@ -42,6 +42,49 @@ if ($verifiedCommit -ne $pinnedCommit) {
     throw "Deep Agents UI pin verification failed: $verifiedCommit"
 }
 
+$overlayRoot = Join-Path $projectRoot "demo-ui-overrides"
+$overlayManifestPath = Join-Path $overlayRoot "overlay-manifest.json"
+if (-not (Test-Path -LiteralPath $overlayManifestPath -PathType Leaf)) {
+    throw "Deep Agents UI overlay manifest is missing: $overlayManifestPath"
+}
+
+$overlayManifest = Get-Content -LiteralPath $overlayManifestPath -Raw | ConvertFrom-Json
+if ($overlayManifest.upstream_commit -ne $pinnedCommit) {
+    throw "Deep Agents UI overlay targets $($overlayManifest.upstream_commit), expected $pinnedCommit"
+}
+
+$overlayRootFull = [System.IO.Path]::GetFullPath($overlayRoot).TrimEnd('\') + '\'
+$uiPathFull = [System.IO.Path]::GetFullPath($uiPath).TrimEnd('\') + '\'
+foreach ($relativePath in $overlayManifest.files) {
+    if ([string]::IsNullOrWhiteSpace($relativePath) -or [System.IO.Path]::IsPathRooted($relativePath)) {
+        throw "Invalid Deep Agents UI overlay path: $relativePath"
+    }
+
+    $sourcePath = [System.IO.Path]::GetFullPath((Join-Path $overlayRoot $relativePath))
+    $targetPath = [System.IO.Path]::GetFullPath((Join-Path $uiPath $relativePath))
+    if (-not $sourcePath.StartsWith($overlayRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Overlay source escapes the tracked overlay root: $relativePath"
+    }
+    if (-not $targetPath.StartsWith($uiPathFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Overlay target escapes the Deep Agents UI checkout: $relativePath"
+    }
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        throw "Tracked Deep Agents UI overlay file is missing: $sourcePath"
+    }
+
+    $targetDirectory = Split-Path -Parent $targetPath
+    if (-not (Test-Path -LiteralPath $targetDirectory)) {
+        New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
+    }
+    Copy-Item -LiteralPath $sourcePath -Destination $targetPath -Force
+
+    $sourceHash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash
+    $targetHash = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
+    if ($sourceHash -ne $targetHash) {
+        throw "Deep Agents UI overlay verification failed: $relativePath"
+    }
+}
+
 if (-not $SkipInstall) {
     Push-Location $uiPath
     try {
@@ -57,3 +100,4 @@ if (-not $SkipInstall) {
 
 Write-Host "Deep Agents UI ready at $uiPath"
 Write-Host "Pinned commit: $pinnedCommit"
+Write-Host "Applied tracked Workbench overlay: $($overlayManifest.contract_version)"

@@ -41,8 +41,10 @@ uv run python -m invst.release.build_evidence_bundle
 提交绑定证据并从规范图选链；只有连通证据满足确定性策略时才能进入结论。原始内容与本地 raw
 objects 只保存在 Git 忽略的 `.demo/`。
 
-UI 会在运行过程中逐节点显示 Supervisor、Activation、QueryAction/Attempt、Receipt、Wakeup、
-证据审阅和结论进度，并同步更新 7 步 Tasks；无需等到整份报告完成后才看到调查活动。
+UI 使用仓库内 `demo-ui-overrides/` 对固定版本 Deep Agents UI 应用可校验覆盖层。它只显示
+PostgreSQL 中当前 EvaluationRun 的规范 CaseEvent 与精确 Snapshot，包括调查树、证据图、
+QueryAction/Attempt、Receipt、结论验证、正式报告和 EvaluationValidity；刷新后会恢复本机最近
+启动的运行，不播放前端预制步骤。
 
 ## DEDALE 真实查询端到端调查
 
@@ -53,8 +55,13 @@ Git 忽略的 `.demo/`，不会提交到仓库。
 ```powershell
 .\scripts\setup-demo-dataset.ps1 -Scenario dedale-apt-2.5g
 $env:INVST_DEDALE_SCAN_BYTES = "67108864"
-.\scripts\start-demo.ps1 -Mode offline -Scenario dedale-apt-2.5g
+.\scripts\start-demo.ps1 -Mode deepseek -Scenario dedale-apt-2.5g
 ```
+
+上述命令是端到端自主调查：真实模型现场产生 Intent，经确定性编译后扫描 DEDALE gzip 分区，
+再以 Receipt 绑定规范证据并生成报告。`-Mode offline` 仅用于凭据无关的协议回归，不计入
+provider-backed 能力评测。若本机 5432 已被其他 PostgreSQL 占用，可增加
+`-PostgresDsn 'postgresql://invst:invst-dev-only@127.0.0.1:55432/invst'` 使用隔离端口。
 
 Provider 支持时间、主机、IP、进程、用户名、事件类型及文本条件，并在本地验证场景中从
 物理分区记录得到：

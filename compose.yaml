@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: invst
       POSTGRES_PASSWORD: invst-dev-only
     ports:
-      - "5432:5432"
+      - "${INVST_POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U invst -d invst"]
       interval: 5s

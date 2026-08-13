@@ -5,13 +5,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$databaseUri = [System.Uri]$Dsn
+$postgresPort = $databaseUri.Port
+if ($postgresPort -lt 1) {
+    throw "PostgreSQL DSN must include a valid TCP port"
+}
 
-$listener = Get-NetTCPConnection -State Listen -LocalPort 5432 -ErrorAction SilentlyContinue
+$listener = Get-NetTCPConnection -State Listen -LocalPort $postgresPort -ErrorAction SilentlyContinue
 if (-not $listener) {
     $docker = Get-Command docker -ErrorAction SilentlyContinue
     if (-not $docker) {
-        throw "PostgreSQL is not listening on 5432 and Docker is unavailable"
+        throw "PostgreSQL is not listening on $postgresPort and Docker is unavailable"
     }
+    $env:INVST_POSTGRES_PORT = "$postgresPort"
     Push-Location $projectRoot
     try {
         & $docker.Source compose up -d postgres
@@ -29,7 +35,7 @@ $env:INVST_DEMO_POSTGRES_DSN = $Dsn
 for ($attempt = 0; $attempt -lt 60; $attempt++) {
     try {
         Push-Location $projectRoot
-        uv run python -c "import os; from invst.adapters.postgres import apply_migrations; apply_migrations(os.environ['INVST_DEMO_POSTGRES_DSN'])"
+        uv run python -c "import os; from invst.adapters.postgres import apply_migrations; apply_migrations(os.environ['INVST_DEMO_POSTGRES_DSN'])" *> $null
         if ($LASTEXITCODE -eq 0) {
             $ready = $true
             break
@@ -42,7 +48,7 @@ for ($attempt = 0; $attempt -lt 60; $attempt++) {
     Start-Sleep -Milliseconds 500
 }
 if (-not $ready) {
-    throw "Demo PostgreSQL did not become ready or migrations failed"
+    throw "Demo PostgreSQL at $($databaseUri.Host):$postgresPort did not become ready, authenticate, or accept migrations"
 }
 
 Write-Host "Demo PostgreSQL ready; canonical migrations verified"

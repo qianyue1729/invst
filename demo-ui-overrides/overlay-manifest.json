@@ -1,0 +1,9 @@
+{
+  "contract_version": "invst-deep-agents-ui-overlay.v1",
+  "upstream_commit": "f6a4f34565b42688be06498031fc9351c152614e",
+  "files": [
+    "next.config.ts",
+    "src/app/page.tsx",
+    "src/lib/config.ts"
+  ]
+}
