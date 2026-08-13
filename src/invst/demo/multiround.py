@@ -25,17 +25,36 @@ from invst.app.activation_scheduler import (
     DeepAgentActivationProgram,
 )
 from invst.app.alert_tracing_agent import (
+    AgentEvaluationProfile,
     AlertTracingHarness,
     DeepAgentActivationRunner,
     EphemeralRawCache,
+    IntentCompilerPort,
     ModelAuditSink,
+    ProviderRuntimePorts,
     RepositoryRuntimeEnvelopeBuilder,
     RepositoryStateProvider,
+    load_provider_runtime_ports,
 )
 from invst.app.alert_tracing_agent.runtime import ActivationRuntimeContext
 from invst.app.alert_tracing_agent.tools import GatewayToolExecutor
 from invst.app.supervisor import SupervisorFacade
 from invst.application.ids import canonical_digest
+from invst.application.ports import CanonicalRepository
+from invst.contracts.autonomy import (
+    FrozenProviderQueryPlan,
+    IntentCompilationResult,
+    ProviderAlertDescriptor,
+    ProviderBaselineVersion,
+)
+from invst.contracts.compiler import (
+    CompiledQueryPlan,
+    CompilerAssetRef,
+    IntentCompilerRequest,
+    IntentCompilerResponse,
+    IntentRefinementFeedback,
+    ParentIntentFeedback,
+)
 from invst.contracts.enums import AssetMode, ExternalActionStatus, InvestigationResult, SopPhase
 from invst.contracts.skills import (
     CaseConclusionOutput,
@@ -70,7 +89,11 @@ from invst.domain.evidence import (
     ProofRelation,
 )
 from invst.domain.query import BudgetResource
-from invst.prompts import PromptBundle
+from invst.prompts import (
+    OFFLINE_REGRESSION_SUFFIX,
+    PROVIDER_AUTONOMY_SUFFIX,
+    PromptBundle,
+)
 from invst.prompts.bundle import PROMPT_CONTRACT
 from invst.workers.query import QueryExecutionResult, QueryWorker
 from invst.workers.query.fakes import FakeKms
@@ -111,14 +134,22 @@ LOCAL UNKNOWN-EVIDENCE DATASET DEMO (trusted host control)
 """.strip()
 
 
+@dataclass(frozen=True, slots=True)
 class MultiRoundDemoPromptBundle(PromptBundle):
     """Append only demo-specific routing, without weakening the production policy."""
 
+    provider_backed: bool = False
+
     def system_prompt(self, phase: SopPhase, runtime_envelope: str) -> str:
-        return super().system_prompt(phase, runtime_envelope) + "\n\n" + MULTIROUND_DEMO_SUFFIX
+        base = PromptBundle.system_prompt(self, phase, runtime_envelope)
+        if self.provider_backed:
+            return "\n\n".join((base, PROVIDER_AUTONOMY_SUFFIX))
+        return "\n\n".join((base, MULTIROUND_DEMO_SUFFIX, OFFLINE_REGRESSION_SUFFIX))
 
     @classmethod
-    def load(cls, path: Path = PROMPT_CONTRACT) -> "MultiRoundDemoPromptBundle":
+    def load(
+        cls, path: Path = PROMPT_CONTRACT, *, provider_backed: bool = False
+    ) -> "MultiRoundDemoPromptBundle":
         base = PromptBundle.load(path)
         return cls(
             version=base.version,
@@ -126,6 +157,7 @@ class MultiRoundDemoPromptBundle(PromptBundle):
             sop=base.sop,
             phase_contracts=base.phase_contracts,
             source_digest=base.source_digest,
+            provider_backed=provider_backed,
         )
 
 
@@ -228,11 +260,12 @@ class DemoFileObjectStore:
         return self._path(locator).read_bytes()
 
 
-class PublicDatasetReadonlyProvider:
-    """Bounded read-only provider over the alert's authorized dataset projection.
+class OfflineRegressionReadonlyFixture:
+    """Isolated read-only dataset fixture retained for protocol regression.
 
-    Provider-backed evaluation compiles the model's Intent into a scoped search.  The older
-    ``dataset_round`` contract is intentionally retained only for offline regression tests.
+    It is not wired into provider-backed evaluation and is never eligible for capability
+    metrics. The ``provider_backed`` switch remains only for pre-v0.4 fixture contract tests;
+    live Provider execution is supplied through ``ReadonlyProviderPort``.
     """
 
     def __init__(self, dataset: PublicDatasetProjection, *, provider_backed: bool = False) -> None:
@@ -260,9 +293,7 @@ class PublicDatasetReadonlyProvider:
             actual_cost_units=1,
         )
 
-    def _execute_dedale_field_query(
-        self, query_plan: Mapping[str, Any]
-    ) -> QueryExecutionResult:
+    def _execute_dedale_field_query(self, query_plan: Mapping[str, Any]) -> QueryExecutionResult:
         arguments = query_plan["arguments"]
         raw_query = arguments.get("field_query")
         if not isinstance(raw_query, Mapping):
@@ -291,9 +322,7 @@ class PublicDatasetReadonlyProvider:
                 str(item) for item in arguments.get("exclude_observation_refs", [])
             ),
             max_results=int(raw_query.get("max_results") or scope["max_results"]),
-            max_compressed_bytes=int(
-                raw_query.get("max_compressed_bytes", _dedale_scan_limit())
-            ),
+            max_compressed_bytes=int(raw_query.get("max_compressed_bytes", _dedale_scan_limit())),
         )
         records, metrics = query_dedale_partitions(manifest_path.parent.parent, query)
         history = {
@@ -409,9 +438,7 @@ class PublicDatasetReadonlyProvider:
         return selected
 
     @staticmethod
-    def _raw_record(
-        observation: dict[str, Any], *, sanitize: bool = False
-    ) -> dict[str, Any]:
+    def _raw_record(observation: dict[str, Any], *, sanitize: bool = False) -> dict[str, Any]:
         details = dict(observation["details"])
         summary = str(observation["summary"])
         if sanitize:
@@ -433,25 +460,90 @@ class PublicDatasetReadonlyProvider:
         }
 
 
+# Backward-compatible test import. Provider-backed runtime wiring never instantiates this alias.
+PublicDatasetReadonlyProvider = OfflineRegressionReadonlyFixture
+
+
 class PublicDatasetDemoGateway:
     def __init__(
         self,
         *,
-        repository: PostgresCanonicalRepository,
-        dataset: PublicDatasetProjection,
+        repository: CanonicalRepository,
+        dataset: PublicDatasetProjection | None,
         object_store: DemoFileObjectStore,
         strategy_version_ref: str,
         provider_backed: bool = False,
+        provider_baseline: ProviderBaselineVersion | None = None,
+        provider_alert: ProviderAlertDescriptor | None = None,
+        compiler: IntentCompilerPort | None = None,
+        provider_budget: Mapping[str, int] | None = None,
+        minimum_relation_count: int | None = None,
     ) -> None:
+        if provider_backed and (
+            provider_baseline is None or provider_alert is None or compiler is None
+        ):
+            raise RuntimeError(
+                "provider-backed Gateway requires catalog baseline, alert descriptor, and "
+                "Intent compiler ports"
+            )
+        if not provider_backed and dataset is None:
+            raise RuntimeError("offline_regression Gateway requires its isolated dataset fixture")
         self._repository = repository
         self._dataset = dataset
         self._object_store = object_store
         self._strategy_version_ref = strategy_version_ref
         self._provider_backed = provider_backed
+        self._provider_baseline = provider_baseline
+        self._provider_alert = provider_alert
+        self._compiler = compiler
+        self._budget_limits = dict(
+            provider_budget or (dataset.budget if dataset is not None else {})
+        )
+        if not self._budget_limits:
+            raise RuntimeError("autonomous investigation requires finite query budgets")
+        if minimum_relation_count is not None:
+            self._minimum_relation_count = int(minimum_relation_count)
+        elif self._provider_backed:
+            self._minimum_relation_count = 1
+        else:
+            self._minimum_relation_count = int(
+                self._offline_dataset().conclusion["minimum_relation_count"]
+            )
+        if self._minimum_relation_count < 1:
+            raise RuntimeError("minimum_relation_count must be positive")
         self._raw_cache = EphemeralRawCache()
         self._last_summary: dict[UUID, str] = {}
         self._planning_outputs: dict[tuple[UUID, UUID], dict[str, Any]] = {}
         self._model_visible_tasks: dict[UUID, list[dict[str, Any]]] = {}
+        self._raw_reads: dict[tuple[UUID, UUID], dict[str, str]] = {}
+        self._compiled_intents: dict[UUID, dict[UUID, dict[str, Any]]] = {}
+        self._seen_query_fingerprints: dict[UUID, set[str]] = {}
+
+    def _offline_dataset(self) -> PublicDatasetProjection:
+        if self._provider_backed or self._dataset is None:
+            raise RuntimeError("offline dataset fixture is inaccessible in provider mode")
+        return self._dataset
+
+    def _external_claim(self) -> dict[str, Any]:
+        if self._provider_backed:
+            assert self._provider_alert is not None
+            return self._provider_alert.external_claim.model_dump(mode="json")
+        return dict(self._offline_dataset().alert)
+
+    def _known_coverage_limits(self) -> list[str]:
+        if self._provider_backed:
+            assert self._provider_alert is not None
+            return list(self._provider_alert.known_coverage_limits)
+        return list(self._offline_dataset().limitations)
+
+    def _round_progress(self, rounds: int) -> dict[str, int]:
+        return {
+            (
+                "committed_round_count"
+                if self._provider_backed
+                else "committed_evidence_rounds"
+            ): rounds
+        }
 
     @property
     def raw_cache(self) -> EphemeralRawCache:
@@ -459,18 +551,21 @@ class PublicDatasetDemoGateway:
 
     @property
     def total_frontiers(self) -> int:
-        return len(self._dataset.evidence_rounds)
+        # Curated frontiers are an offline fixture concept.  Provider progress is open-ended
+        # and bounded by budgets, never by a hidden expected-round count.
+        return 0 if self._provider_backed else len(self._offline_dataset().evidence_rounds)
 
     def model_visible_tasks(self, case_id: UUID) -> tuple[dict[str, Any], ...]:
         return tuple(self._model_visible_tasks.get(case_id, []))
 
     def _frontier(self, round_no: int) -> dict[str, Any]:
-        for item in self._dataset.evidence_rounds:
+        for item in self._offline_dataset().evidence_rounds:
             if int(item["round_no"]) == round_no:
                 return dict(item)
         raise ValueError(f"scenario has no evidence frontier {round_no}")
 
     def _remaining_frontiers(self, case_id: UUID) -> tuple[dict[str, Any], ...]:
+        dataset = self._offline_dataset()
         case = dict(self._repository.case_snapshot(case_id))
         graph = self._repository.canonical_graph_at_commit(
             case_id, UUID(str(case["current_commit_id"]))
@@ -482,7 +577,7 @@ class PublicDatasetDemoGateway:
         }
         return tuple(
             dict(frontier)
-            for frontier in self._dataset.evidence_rounds
+            for frontier in dataset.evidence_rounds
             if not set(map(str, frontier["observation_refs"])).intersection(present)
         )
 
@@ -500,16 +595,15 @@ class PublicDatasetDemoGateway:
         return refs
 
     def _remaining_observation_refs(self, case_id: UUID) -> tuple[str, ...]:
+        dataset = self._offline_dataset()
         admitted = self._admitted_observation_refs(case_id)
         return tuple(
-            str(item["ref"])
-            for item in self._dataset.observations
-            if str(item["ref"]) not in admitted
+            str(item["ref"]) for item in dataset.observations if str(item["ref"]) not in admitted
         )
 
     def _more_authorized_data(self, case_id: UUID) -> bool:
         if self._provider_backed:
-            return bool(self._remaining_observation_refs(case_id))
+            return self._budget_remaining(case_id)["calls"] > 0
         return bool(self._remaining_frontiers(case_id))
 
     @staticmethod
@@ -556,11 +650,27 @@ class PublicDatasetDemoGateway:
         return max(remaining, key=score)
 
     def _observations_for_frontier(self, frontier: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
+        dataset = self._offline_dataset()
         refs = {str(item) for item in frontier["observation_refs"]}
-        selected = tuple(item for item in self._dataset.observations if item["ref"] in refs)
+        selected = tuple(item for item in dataset.observations if item["ref"] in refs)
         if len(selected) != len(refs):
             raise ValueError(f"scenario frontier has missing observation refs: {sorted(refs)}")
         return selected
+
+    def _budget_remaining(self, case_id: UUID) -> dict[str, int]:
+        receipts = self._repository.receipts_for_case(case_id)
+        consumed = {
+            "calls": len(receipts),
+            "rows": sum(int(item.get("record_count", 0)) for item in receipts),
+            "bytes": sum(int(item.get("byte_count", 0)) for item in receipts),
+            # The generic Receipt does not expose Provider pricing. The compiler and budget
+            # service enforce authoritative cost; this conservative view declines per call.
+            "cost_units": len(receipts),
+        }
+        return {
+            key: max(0, int(limit) - consumed.get(key, 0))
+            for key, limit in self._budget_limits.items()
+        }
 
     def _conclusion_ready(self, case_id: UUID) -> bool:
         case = dict(self._repository.case_snapshot(case_id))
@@ -595,7 +705,7 @@ class PublicDatasetDemoGateway:
             (longest_from(node, frozenset({node}), None) for node in adjacency),
             default=0,
         )
-        return longest >= int(self._dataset.conclusion["minimum_relation_count"])
+        return longest >= self._minimum_relation_count
 
     def handlers(self) -> dict[str, Any]:
         return {
@@ -618,33 +728,42 @@ class PublicDatasetDemoGateway:
         graph = self._repository.canonical_graph_at_commit(
             context.case_id, UUID(str(case["current_commit_id"]))
         )
+        tree = self._repository.investigation_tree_at_commit(
+            context.case_id, UUID(str(case["current_commit_id"]))
+        )
         result: dict[str, Any] = {
             "data_source": "postgres_canonical",
             "case_id": str(context.case_id),
             "state_version": case["state_version"],
             "phase": case["sop_phase"],
             "commit_id": str(case["current_commit_id"]),
-            "committed_evidence_rounds": rounds,
-            "available_evidence_frontiers": self.total_frontiers,
-            "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
+            **self._round_progress(rounds),
             "provider_backed": self._provider_backed,
-            "remaining_authorized_observations": len(
-                self._remaining_observation_refs(context.case_id)
-            ),
-            "budget": self._dataset.budget,
+            "budget_remaining": self._budget_remaining(context.case_id),
             "conclusion_ready": self._conclusion_ready(context.case_id),
-            "external_claim": self._dataset.alert,
+            "conclusion_policy": {
+                "minimum_connected_observed_relations": self._minimum_relation_count
+            },
+            "external_claim": self._external_claim(),
             "allowed_time_window": {
                 "start": str(case["allowed_time_start"]),
                 "end": str(case["allowed_time_end"]),
             },
-            "known_coverage_limits": list(self._dataset.limitations),
+            "known_coverage_limits": self._known_coverage_limits(),
+            "canonical_tree": tree,
             "graph_counts": {
                 "entities": len(graph["entities"]),
                 "facts": len(graph["facts"]),
                 "relations": len(graph["relations"]),
             },
         }
+        if not self._provider_backed:
+            result.update(
+                {
+                    "available_evidence_frontiers": self.total_frontiers,
+                    "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
+                }
+            )
         return result
 
     def read_evidence_subgraph(
@@ -771,6 +890,7 @@ class PublicDatasetDemoGateway:
             result="ALLOWED",
         )
         context.pending_raw_handle = fragment.handle
+        self._raw_reads.setdefault((context.activation_id, receipt_id), {}).update(field_digests)
         return {
             "fragment_handle": fragment.handle,
             "receipt_id": str(receipt_id),
@@ -784,11 +904,16 @@ class PublicDatasetDemoGateway:
         self, payload: dict[str, Any], context: ActivationRuntimeContext
     ) -> dict[str, Any]:
         del context
+        source = (
+            self._provider_baseline.dataset_id
+            if self._provider_backed and self._provider_baseline is not None
+            else self._offline_dataset().provenance["title"]
+        )
         return {
             "asset_ref": payload["asset_ref"],
             "sections": payload["sections"],
             "semantics": {
-                "source": self._dataset.provenance["title"],
+                "source": source,
                 "fact_admission": "deterministic direct observation with Receipt binding",
             },
         }
@@ -799,7 +924,7 @@ class PublicDatasetDemoGateway:
         output = FrontierPlanningOutput.model_validate(payload)
         if output.decision is not PlanningDecision.PROPOSE_INTENTS:
             rounds = self._repository.committed_round_count(context.case_id)
-            return {
+            rejected: dict[str, Any] = {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
                 "error_code": "PLANNING_DECISION_TOOL_MISMATCH",
@@ -808,31 +933,27 @@ class PublicDatasetDemoGateway:
                     if self._more_authorized_data(context.case_id)
                     else GatewayToolName.REQUEST_CONCLUSION.value
                 ),
-                "committed_evidence_rounds": rounds,
-                "available_evidence_frontiers": self.total_frontiers,
+                **self._round_progress(rounds),
             }
+            if not self._provider_backed:
+                rejected["available_evidence_frontiers"] = self.total_frontiers
+            return rejected
         rounds = self._repository.committed_round_count(context.case_id)
         next_round = rounds + 1
-        frontier = (
-            None
-            if self._provider_backed
-            else self._compile_frontier(context.case_id, output)
-        )
-        if not self._provider_backed and frontier is None:
+        if self._provider_backed:
+            return self._submit_provider_intent(output, context, next_round)
+        frontier = self._compile_frontier(context.case_id, output)
+        if frontier is None:
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
                 "error_code": "NO_EVIDENCE_FRONTIERS_REMAIN",
                 "required_tool": GatewayToolName.REQUEST_CONCLUSION.value,
-                "committed_evidence_rounds": rounds,
+                **self._round_progress(rounds),
                 "available_evidence_frontiers": self.total_frontiers,
             }
         case = dict(self._repository.case_snapshot(context.case_id))
-        plan = (
-            self._intent_query_plan(case, output, next_round)
-            if self._provider_backed
-            else self._query_plan(case, frontier or {}, next_round)
-        )
+        plan = self._query_plan(case, frontier, next_round)
         action = dict(
             self._repository.plan_query(
                 context.activation_id,
@@ -840,7 +961,10 @@ class PublicDatasetDemoGateway:
                 expected_state_version=context.expected_state_version,
                 planning_output=output.model_dump(mode="json"),
                 model_invocation_id=context.current_model_invocation_id,
-                budget_limits={**self._dataset.budget, "actions": self._dataset.budget["calls"]},
+                budget_limits={
+                    **self._offline_dataset().budget,
+                    "actions": self._offline_dataset().budget["calls"],
+                },
             )
         )
         self._planning_outputs[(context.case_id, UUID(str(action["round_id"])))] = (
@@ -859,6 +983,233 @@ class PublicDatasetDemoGateway:
             "compiled_intent_ref": output.intents[0].client_ref,
         }
 
+    def _submit_provider_intent(
+        self,
+        output: FrontierPlanningOutput,
+        context: ActivationRuntimeContext,
+        next_round: int,
+    ) -> dict[str, Any]:
+        if len(output.intents) != 1:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "ONE_INTENT_PER_BOUNDED_ROUND",
+                "instruction": "Submit exactly one highest-value semantic Intent.",
+                "budget_remaining": self._budget_remaining(context.case_id),
+            }
+        assert self._compiler is not None
+        assert self._provider_baseline is not None
+        intent = output.intents[0]
+        semantic = intent.model_dump(mode="json")
+        for key in (
+            "client_ref",
+            "gap_ref",
+            "reason",
+            "priority",
+            "narrowing_parent_intent_ref",
+            "narrowing_claim",
+        ):
+            semantic.pop(key, None)
+        semantic_fingerprint = canonical_digest(semantic)
+        seen = self._seen_query_fingerprints.setdefault(context.case_id, set())
+        if semantic_fingerprint in seen:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "DUPLICATE_QUERY",
+                "duplicate_fingerprint": semantic_fingerprint,
+                "instruction": (
+                    "Do not repeat the same semantic query. Narrow, pivot, or request conclusion "
+                    "from the current canonical graph."
+                ),
+                "budget_remaining": self._budget_remaining(context.case_id),
+            }
+
+        case = dict(self._repository.case_snapshot(context.case_id))
+        intent_ref = uuid5(
+            context.case_id,
+            f"provider-intent:{intent.client_ref}:{semantic_fingerprint}",
+        )
+        parent_ref = intent.narrowing_parent_intent_ref
+        parent_record = self._compiled_intents.get(context.case_id, {}).get(
+            parent_ref or intent_ref
+        )
+        feedback_ref = None
+        if parent_record is not None and parent_record.get("feedback_ref") is not None:
+            feedback_ref = UUID(str(parent_record["feedback_ref"]))
+        budget_remaining = self._budget_remaining(context.case_id)
+        budget_digest = canonical_digest(budget_remaining)
+        request = IntentCompilerRequest(
+            case_id=context.case_id,
+            round_id=uuid5(
+                context.case_id,
+                f"provider-round:{case['current_commit_id']}:{intent_ref}",
+            ),
+            intent_ref=intent_ref,
+            intent=intent,
+            parent_intent_and_feedback=ParentIntentFeedback(
+                intent_ref=parent_ref,
+                feedback_ref=feedback_ref,
+            ),
+            asset_ref=CompilerAssetRef(
+                mode=AssetMode.APPROVED,
+                version_or_digest=str(case["asset_bundle_version_id"]),
+            ),
+            capability_snapshot_ref=self._provider_baseline.capability_snapshot_ref,
+            connection_constraint_ref=self._provider_baseline.content_digest,
+            budget_view_ref=f"case-budget:{context.case_id}:{budget_digest}",
+        )
+        compiled_response = self._compiler.compile(request)
+        if isinstance(compiled_response, IntentCompilationResult):
+            if compiled_response.intent_ref != intent_ref:
+                raise RuntimeError("Intent compiler result is not bound to the submitted Intent")
+            refinement = compiled_response.refinement_feedback
+            compiled_plan = compiled_response.frozen_query_plan
+            compiler_result_json = compiled_response.model_dump(mode="json")
+        else:
+            response = IntentCompilerResponse.model_validate(
+                compiled_response.model_dump(mode="json")
+            )
+            refinement = (
+                response.root if isinstance(response.root, IntentRefinementFeedback) else None
+            )
+            compiled_plan = (
+                response.root.query_plan
+                if isinstance(response.root, CompiledQueryPlan)
+                else None
+            )
+            compiler_result_json = response.model_dump(mode="json")
+        if refinement is not None:
+            feedback = refinement.feedback
+            self._compiled_intents.setdefault(context.case_id, {})[intent_ref] = {
+                "kind": "REFINE",
+                "feedback_ref": feedback.feedback_id,
+                "input": request.model_dump(mode="json"),
+            }
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "INTENT_REFINEMENT_REQUIRED",
+                "intent_ref": str(intent_ref),
+                "refinement_feedback": refinement.model_dump(mode="json"),
+                "budget_remaining": budget_remaining,
+            }
+        if compiled_plan is None:
+            raise RuntimeError("Intent compiler returned an unsupported result kind")
+        if compiled_plan.intent_ref != intent_ref:
+            raise RuntimeError("Intent compiler result is not bound to the submitted Intent")
+        if isinstance(compiled_plan, FrozenProviderQueryPlan):
+            assert self._provider_alert is not None
+            if compiled_plan.provider_baseline_ref != self._provider_baseline.provider_baseline_ref:
+                raise RuntimeError("compiled plan changed the pinned Provider baseline")
+            if compiled_plan.alert_ref != self._provider_alert.alert_ref:
+                raise RuntimeError("compiled plan changed the authorized Provider alert")
+            if compiled_plan.alert_descriptor_digest != self._provider_alert.descriptor_digest:
+                raise RuntimeError("compiled plan is bound to a stale Provider alert descriptor")
+        plan = compiled_plan.model_dump(mode="json")
+        self._reject_provider_plan_hints(plan.get("arguments", {}))
+        estimated = dict(plan.get("estimated_usage", {}))
+        exceeded = next(
+            (
+                key
+                for key in ("calls", "rows", "bytes", "cost_units")
+                if int(estimated.get(key, 0)) > int(budget_remaining.get(key, 0))
+            ),
+            None,
+        )
+        if exceeded is not None:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "INTENT_REFINEMENT_REQUIRED",
+                "intent_ref": str(intent_ref),
+                "refinement_feedback": {
+                    "kind": "REFINE",
+                    "code": f"BUDGET_{exceeded.upper()}",
+                    "requested": int(estimated.get(exceeded, 0)),
+                    "allowed": int(budget_remaining.get(exceeded, 0)),
+                    "required_narrowing": ["RESULT_SCALE"],
+                },
+                "budget_remaining": budget_remaining,
+            }
+        query_fingerprint = canonical_digest(
+            {
+                "capability_ref": plan["capability_ref"],
+                "arguments": plan["arguments"],
+                "collection_scope": plan["collection_scope"],
+            }
+        )
+        if query_fingerprint in seen:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "DUPLICATE_QUERY",
+                "duplicate_fingerprint": query_fingerprint,
+                "budget_remaining": budget_remaining,
+            }
+        action = dict(
+            self._repository.plan_query(
+                context.activation_id,
+                plan,
+                expected_state_version=context.expected_state_version,
+                planning_output=output.model_dump(mode="json"),
+                model_invocation_id=context.current_model_invocation_id,
+                budget_limits={**self._budget_limits, "actions": self._budget_limits["calls"]},
+            )
+        )
+        seen.update({semantic_fingerprint, query_fingerprint})
+        self._compiled_intents.setdefault(context.case_id, {})[intent_ref] = {
+            "kind": "COMPILED",
+            "query_fingerprint": query_fingerprint,
+            "input": request.model_dump(mode="json"),
+        }
+        self._planning_outputs[(context.case_id, UUID(str(action["round_id"])))] = (
+            output.model_dump(mode="json")
+        )
+        state = dict(self._repository.case_snapshot(context.case_id))
+        return {
+            "accepted": True,
+            "round_no": next_round,
+            "round_id": str(action["round_id"]),
+            "action_id": str(action["action_id"]),
+            "state_version": state["state_version"],
+            "canonical_phase": state["sop_phase"],
+            "activation_directive": "YIELD",
+            "reason_code": "WAITING_EXTERNAL",
+            "compiled_intent_ref": str(intent_ref),
+            "compiler_result_digest": canonical_digest(compiler_result_json),
+            "budget_remaining": budget_remaining,
+        }
+
+    @classmethod
+    def _reject_provider_plan_hints(cls, value: Any, *, path: str = "arguments") -> None:
+        forbidden = {
+            "datasetround",
+            "evidenceround",
+            "evidencerounds",
+            "expectedobservationref",
+            "expectedobservationrefs",
+            "observationref",
+            "observationrefs",
+            "hiddenconclusion",
+            "hiddenpath",
+            "hiddentruth",
+            "offlinefallback",
+            "precompiledquery",
+            "querytemplate",
+        }
+        if isinstance(value, Mapping):
+            for key, child in value.items():
+                normalized = "".join(
+                    character.lower() for character in str(key) if character.isalnum()
+                )
+                if normalized in forbidden:
+                    raise ValueError(f"compiler emitted forbidden Provider hint at {path}.{key}")
+                cls._reject_provider_plan_hints(child, path=f"{path}.{key}")
+        elif isinstance(value, (list, tuple)):
+            for index, child in enumerate(value):
+                cls._reject_provider_plan_hints(child, path=f"{path}[{index}]")
+
     def request_conclusion(
         self, payload: dict[str, Any], context: ActivationRuntimeContext
     ) -> dict[str, Any]:
@@ -874,23 +1225,24 @@ class PublicDatasetDemoGateway:
                     if self._more_authorized_data(context.case_id)
                     else GatewayToolName.REQUEST_CONCLUSION.value
                 ),
-                "committed_evidence_rounds": rounds,
-                "available_evidence_frontiers": self.total_frontiers,
+                **self._round_progress(rounds),
             }
         rounds = self._repository.committed_round_count(context.case_id)
         if not self._conclusion_ready(context.case_id):
-            return {
+            rejected: dict[str, Any] = {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
                 "error_code": "INSUFFICIENT_CONNECTED_EVIDENCE",
                 "required_tool": GatewayToolName.SUBMIT_INVESTIGATION_INTENTS.value,
-                "committed_evidence_rounds": rounds,
-                "remaining_evidence_frontiers": len(self._remaining_frontiers(context.case_id)),
-                "remaining_authorized_observations": len(
-                    self._remaining_observation_refs(context.case_id)
-                ),
-                "minimum_relation_count": int(self._dataset.conclusion["minimum_relation_count"]),
+                **self._round_progress(rounds),
+                "minimum_relation_count": self._minimum_relation_count,
+                "budget_remaining": self._budget_remaining(context.case_id),
             }
+            if not self._provider_backed:
+                rejected["remaining_evidence_frontiers"] = len(
+                    self._remaining_frontiers(context.case_id)
+                )
+            return rejected
         if rounds < 1:
             raise ValueError("cannot request conclusion before at least one evidence frontier")
         state = dict(
@@ -920,12 +1272,38 @@ class PublicDatasetDemoGateway:
                 "error_code": "CURRENT_RECEIPT_NOT_CITED",
                 "required_receipt_id": str(receipt["receipt_id"]),
             }
-        if not output.observation_candidates and int(receipt["record_count"]) > 0:
+        read_digests = self._raw_reads.get((context.activation_id, receipt["receipt_id"]))
+        if read_digests is None:
             return {
                 "accepted": False,
                 "activation_directive": "CONTINUE",
-                "error_code": "NO_BOUND_OBSERVATION_CANDIDATES",
-                "instruction": "Read the raw Receipt and submit directly bound observations.",
+                "error_code": "CURRENT_RECEIPT_NOT_READ",
+                "instruction": (
+                    "Call read_raw_evidence_fragment for the current Receipt before review; "
+                    "use empty selectors for an empty Receipt."
+                ),
+            }
+        required_selectors = {
+            str(item["record_selector"]) for item in receipt.get("record_index", [])
+        }
+        covered_selectors = set(map(str, output.coverage.reviewed_record_selectors)) | {
+            str(item.selector) for item in output.coverage.skipped
+        }
+        if not required_selectors.issubset(covered_selectors):
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "RECEIPT_COVERAGE_INCOMPLETE",
+                "missing_record_selectors": sorted(required_selectors - covered_selectors),
+            }
+        try:
+            self._validate_submitted_bindings(receipt, output, read_digests)
+        except ValueError as exc:
+            return {
+                "accepted": False,
+                "activation_directive": "CONTINUE",
+                "error_code": "RAW_BINDING_REJECTED",
+                "message": str(exc),
             }
         if output.observation_candidates:
             try:
@@ -950,18 +1328,60 @@ class PublicDatasetDemoGateway:
             evidence_review_output=output.model_dump(mode="json"),
             model_invocation_id=context.current_model_invocation_id,
         )
+        self._raw_reads.pop((context.activation_id, receipt["receipt_id"]), None)
         rounds = self._repository.committed_round_count(context.case_id)
         state = dict(self._repository.case_snapshot(context.case_id))
         response: dict[str, Any] = {
             "accepted": True,
             "commit_id": str(commit_id),
-            "committed_evidence_rounds": rounds,
+            **self._round_progress(rounds),
             "state_version": state["state_version"],
             "canonical_phase": state["sop_phase"],
             "activation_directive": "CONTINUE",
             "observed_facts_admitted": len(graph["facts"]),
         }
         return response
+
+    @staticmethod
+    def _validate_submitted_bindings(
+        receipt: Mapping[str, Any],
+        output: EvidenceReviewOutput,
+        read_digests: Mapping[str, str],
+    ) -> None:
+        bindings = [candidate.event_time_binding for candidate in output.observation_candidates]
+        bindings.extend(
+            binding
+            for candidate in output.observation_candidates
+            for entity in candidate.entities
+            for binding in entity.bindings
+        )
+        bindings.extend(
+            binding
+            for candidate in output.observation_candidates
+            for attribute in candidate.attributes
+            for binding in attribute.bindings
+        )
+        bindings.extend(
+            binding
+            for candidate in output.observation_candidates
+            for relation in candidate.observed_relations
+            for binding in relation.bindings
+        )
+        bindings.extend(candidate.binding for candidate in output.external_claim_candidates)
+        bindings.extend(
+            binding
+            for inference in output.semantic_inferences
+            for binding in inference.supporting_raw_bindings
+        )
+        for binding in bindings:
+            if binding.receipt_id != receipt["receipt_id"]:
+                raise ValueError("review binding cites a Receipt outside the current review")
+            key = f"{binding.record_selector}:{binding.field_path}"
+            issued_digest = read_digests.get(key)
+            if issued_digest is None:
+                raise ValueError(f"binding was not returned by the current raw read: {key}")
+            if issued_digest != binding.raw_value_digest:
+                raise ValueError(f"binding digest does not match the current raw read: {key}")
 
     def submit_conclusion(
         self, payload: dict[str, Any], context: ActivationRuntimeContext
@@ -1013,38 +1433,59 @@ class PublicDatasetDemoGateway:
         if phase is SopPhase.BOOTSTRAP:
             phase = SopPhase.PLANNING
         rounds = self._repository.committed_round_count(case_id)
+        external_claim = self._external_claim()
+        objective = (
+            "Investigate the current authorized external claim from canonical state"
+            if self._provider_backed
+            else str(self._offline_dataset().provenance["investigation_question"])
+        )
         base: dict[str, Any] = {
-            "objective": self._dataset.provenance["investigation_question"],
+            "objective": objective,
             "case_id": str(case_id),
             "canonical_phase": phase.value,
             "state_version": case["state_version"],
-            "committed_evidence_rounds": rounds,
-            "available_evidence_frontiers": self.total_frontiers,
-            "remaining_evidence_frontiers": len(self._remaining_frontiers(case_id)),
+            **self._round_progress(rounds),
             "investigation_mode": (
                 "MODEL_INTENT_PROVIDER_QUERY" if self._provider_backed else "OFFLINE_REGRESSION"
             ),
-            "budget": self._dataset.budget,
-            "external_claim_ref": self._dataset.alert["ref"],
+            "budget_remaining": self._budget_remaining(case_id),
+            "external_claim_ref": external_claim.get(
+                "claim_ref", external_claim.get("ref", "current-alert")
+            ),
             "strategy_version_ref": self._strategy_version_ref,
             "allowed_time_window": {
                 "start": str(case["allowed_time_start"]),
                 "end": str(case["allowed_time_end"]),
             },
-            "known_coverage_limits": list(self._dataset.limitations),
+            "known_coverage_limits": self._known_coverage_limits(),
         }
+        if not self._provider_backed:
+            base.update(
+                {
+                    "available_evidence_frontiers": self.total_frontiers,
+                    "remaining_evidence_frontiers": len(self._remaining_frontiers(case_id)),
+                }
+            )
         if phase is SopPhase.PLANNING:
             base["instruction"] = (
-                "Call get_case_snapshot, inspect current evidence if needed, then independently "
-                "propose one high-value Intent or request conclusion when the graph is sufficient. "
-                "Do not repeat an identical canonical read: an empty graph at round zero is "
-                "expected and is sufficient context for submitting the first Intent."
+                "Call get_case_snapshot and inspect the current canonical tree/graph, then "
+                "independently propose exactly one high-value semantic Intent or request "
+                "conclusion when the graph is sufficient. Use refinement, empty-result, failure, "
+                "duplicate-query, and declining-budget feedback to change the next decision."
             )
         elif phase is SopPhase.REVIEWING:
             receipt = dict(self._repository.receipt_for_case(case_id))
             selectors = [item["record_selector"] for item in receipt["record_index"]]
             base["receipt_id"] = str(receipt["receipt_id"])
             base["record_selectors"] = selectors
+            base["receipt_record_count"] = int(receipt["record_count"])
+            base["receipt_index"] = [
+                {
+                    "record_selector": str(item["record_selector"]),
+                    "field_paths": list(map(str, item.get("field_paths", []))),
+                }
+                for item in receipt["record_index"]
+            ]
             base["asset_source"] = {
                 "mode": receipt["asset_source_mode"],
                 "asset_ref": receipt["asset_version_or_candidate_digest"],
@@ -1054,8 +1495,11 @@ class PublicDatasetDemoGateway:
                 (case_id, UUID(str(receipt["round_id"])))
             )
             base["instruction"] = (
-                "Read every listed selector with read_raw_evidence_fragment before submitting "
-                "EvidenceReviewOutput. Derive candidates yourself and cite exact field digests."
+                "Read the current Receipt with read_raw_evidence_fragment before submitting "
+                "EvidenceReviewOutput. Read every listed selector; for an empty Receipt call the "
+                "Tool with empty selectors and fields. Derive candidates yourself and cite only "
+                "the exact field digests returned by that read. Unbound interpretation belongs "
+                "only in semantic_inferences (Hypothesis)."
             )
         elif phase is SopPhase.CONCLUDING:
             base["instruction"] = (
@@ -1070,171 +1514,23 @@ class PublicDatasetDemoGateway:
             "TRUSTED_DEMO_TASK=" + json.dumps(base, ensure_ascii=False, sort_keys=True, default=str)
         )
 
-    def _intent_query_plan(
-        self, case: dict[str, Any], output: FrontierPlanningOutput, canonical_round_no: int
-    ) -> dict[str, Any]:
-        """Compile model-authored Intent into a bounded Provider search, not a scenario round."""
-
-        if self._dataset.provenance["id"] == DEDALE_SCENARIO_ID:
-            return self._dedale_intent_query_plan(case, output, canonical_round_no)
-
-        primary = output.intents[0]
-        entities = sorted(
-            {
-                str(entity.canonical_value)
-                for intent in output.intents
-                for entity in intent.target_entities
-            }
-        )
-        max_results = min(
-            _integer_env("INVST_PROVIDER_QUERY_MAX_RESULTS", 5),
-            len(self._dataset.observations),
-        )
-        return {
-            "contract_version": "compiled-query-plan.v1",
-            "capability_ref": (
-                self._dataset.provenance["id"].replace("-", "_")
-                + ".search_authorized_observations"
-            ),
-            "schema_fingerprint": "d" * 64,
-            "read_only_proof": {
-                "declaration_ref": (
-                    f"dataset:{self._dataset.provenance['id']}:read-only-provider-baseline"
-                ),
-                "verdict": "VERIFIED",
-            },
-            "arguments": {
-                "intent_query": primary.model_dump(mode="json"),
-                "supporting_intents": [
-                    item.model_dump(mode="json") for item in output.intents[1:]
-                ],
-                "exclude_observation_refs": sorted(
-                    self._admitted_observation_refs(UUID(str(case["case_id"])))
-                ),
-                "canonical_round": canonical_round_no,
-                "case_id": str(case["case_id"]),
-            },
-            "collection_scope": {
-                "entities": entities,
-                "start": str(case["allowed_time_start"]),
-                "end": str(case["allowed_time_end"]),
-                "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
-                "max_results": max_results,
-            },
-            "estimated_usage": {
-                "calls": 1,
-                "rows": len(self._dataset.observations),
-                "bytes": 262_144,
-                "cost_units": 1,
-            },
-        }
-
-    def _dedale_intent_query_plan(
-        self, case: dict[str, Any], output: FrontierPlanningOutput, canonical_round_no: int
-    ) -> dict[str, Any]:
-        primary = output.intents[0]
-        filters: dict[str, list[str]] = {
-            "hosts": [],
-            "ips": [],
-            "processes": [],
-            "usernames": [],
-            "event_types": [],
-            "text_terms": [],
-            "partition_hosts": [],
-        }
-        type_to_filter = {
-            EntityType.HOST: "hosts",
-            EntityType.IP: "ips",
-            EntityType.PROCESS: "processes",
-            EntityType.ACCOUNT: "usernames",
-        }
-        for intent in output.intents:
-            for entity in intent.target_entities:
-                field = type_to_filter.get(entity.entity_type)
-                if field is not None and entity.canonical_value not in filters[field]:
-                    filters[field].append(entity.canonical_value)
-        if filters["processes"] or filters["usernames"]:
-            sources = ["system_logs_labels", "system_logs_syslog"]
-        elif filters["hosts"] and filters["ips"]:
-            sources = ["zeek_orange_dmz", "system_logs_labels", "system_logs_syslog"]
-        elif filters["ips"]:
-            sources = [
-                "cicflowmeter_orange_dmz",
-                "cicflowmeter_orange_servers",
-                "zeek_orange_dmz",
-                "suricata_alerts",
-                "system_logs_syslog",
-            ]
-        else:
-            sources = ["system_logs_labels", "system_logs_syslog", "zeek_orange_dmz"]
-        field_query: dict[str, Any] = {
-            "sources": sources,
-            "start": primary.time_semantics.start.isoformat(),
-            "end": primary.time_semantics.end.isoformat(),
-            **filters,
-            "max_results": _integer_env("INVST_PROVIDER_QUERY_MAX_RESULTS", 5),
-            "max_compressed_bytes": _dedale_scan_limit(),
-        }
-        return {
-            "contract_version": "compiled-query-plan.v1",
-            "capability_ref": "dedale_apt_2_5g.search_raw_partitions",
-            "schema_fingerprint": "d" * 64,
-            "read_only_proof": {
-                "declaration_ref": "dataset:dedale-apt-2.5g:model-intent-read-only-field-query",
-                "verdict": "VERIFIED",
-            },
-            "arguments": {
-                "field_query": field_query,
-                "intent_query": primary.model_dump(mode="json"),
-                "supporting_intents": [
-                    item.model_dump(mode="json") for item in output.intents[1:]
-                ],
-                "exclude_observation_refs": sorted(
-                    self._admitted_observation_refs(UUID(str(case["case_id"])))
-                ),
-                "canonical_round": canonical_round_no,
-                "case_id": str(case["case_id"]),
-                "query_ref": primary.client_ref,
-            },
-            "collection_scope": {
-                "entities": [
-                    value
-                    for field in ("hosts", "ips", "processes", "usernames")
-                    for value in filters[field]
-                ],
-                "start": field_query["start"],
-                "end": field_query["end"],
-                "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
-                "max_results": field_query["max_results"],
-            },
-            "estimated_usage": {
-                "calls": 1,
-                "rows": 5_000_000,
-                "bytes": int(field_query["max_compressed_bytes"] or 2_147_483_648),
-                "cost_units": max(
-                    1,
-                    (int(field_query["max_compressed_bytes"] or 536_870_912) + 8_388_607)
-                    // 8_388_608,
-                ),
-            },
-        }
-
     def _query_plan(
         self, case: dict[str, Any], frontier: Mapping[str, Any], canonical_round_no: int
     ) -> dict[str, Any]:
-        if self._dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+        dataset = self._offline_dataset()
+        if dataset.provenance["id"] == DEDALE_SCENARIO_ID:
             return self._dedale_query_plan(case, frontier, canonical_round_no)
         observations = self._observations_for_frontier(frontier)
         entities = [str(item["canonical_value"]) for item in frontier["target_entities"]]
         return {
             "contract_version": "compiled-query-plan.v1",
             "capability_ref": (
-                self._dataset.provenance["id"].replace("-", "_") + ".read_scenario_evidence"
+                dataset.provenance["id"].replace("-", "_") + ".read_scenario_evidence"
             ),
             "schema_fingerprint": "d" * 64,
             "read_only_proof": {
                 "declaration_ref": (
-                    f"dataset:{self._dataset.provenance['id']}:read-only-local-projection"
+                    f"dataset:{dataset.provenance['id']}:read-only-local-projection"
                 ),
                 "verdict": "VERIFIED",
             },
@@ -1290,9 +1586,7 @@ class PublicDatasetDemoGateway:
                 "case_id": str(case["case_id"]),
             },
             "collection_scope": {
-                "entities": [
-                    str(item["canonical_value"]) for item in frontier["target_entities"]
-                ],
+                "entities": [str(item["canonical_value"]) for item in frontier["target_entities"]],
                 "start": start,
                 "end": end,
                 "fields": ["timestamp", "host", "event_id", "summary", "details", "source"],
@@ -1304,10 +1598,7 @@ class PublicDatasetDemoGateway:
                 "bytes": int(field_query["max_compressed_bytes"] or 2_147_483_648),
                 "cost_units": max(
                     1,
-                    (
-                        int(field_query["max_compressed_bytes"] or 536_870_912)
-                        + 8_388_607
-                    )
+                    (int(field_query["max_compressed_bytes"] or 536_870_912) + 8_388_607)
                     // 8_388_608,
                 ),
             },
@@ -1370,10 +1661,16 @@ class PublicDatasetDemoGateway:
                     for binding in relation.bindings
                 ),
             ]
-            observation_refs = {
-                str(record_by_selector[binding.record_selector]["observation_ref"])
-                for binding in candidate_bindings
-            }
+            if self._provider_backed:
+                observation_refs = {
+                    f"receipt:{receipt['receipt_id']}:{binding.record_selector}"
+                    for binding in candidate_bindings
+                }
+            else:
+                observation_refs = {
+                    str(record_by_selector[binding.record_selector]["observation_ref"])
+                    for binding in candidate_bindings
+                }
             observation_ref = sorted(observation_refs)[0]
             fact_id = uuid5(case_id, f"review-fact:{candidate.candidate_ref}")
             facts.append(
@@ -1480,7 +1777,11 @@ class PublicDatasetDemoGateway:
             )
             for row in graph["relations"]
         }
-        selected = candidate.entry_path_candidates[0]
+        selected = next(
+            item
+            for item in candidate.entry_path_candidates
+            if item.path_ref == candidate.recommended_primary_path_ref
+        )
         path = EntryPath(tuple(selected.ordered_entity_refs), tuple(selected.ordered_relation_refs))
         receipt_ids = {
             UUID(str(item["receipt_id"])) for item in self._repository.receipts_for_case(case_id)
@@ -1493,11 +1794,19 @@ class PublicDatasetDemoGateway:
             relations=relations,
             facts=facts,
             receipt_ids=receipt_ids,
-            minimum_relation_count=int(self._dataset.conclusion["minimum_relation_count"]),
+            minimum_relation_count=self._minimum_relation_count,
         )
         if not verification.valid:
             raise ValueError(
                 f"canonical demo path failed verification: {verification.failure_codes}"
+            )
+        if set(selected.observed_fact_refs) != set(verification.observed_fact_ids):
+            raise ValueError(
+                "conclusion fact refs do not exactly match the selected canonical path"
+            )
+        if set(selected.receipt_refs) != set(verification.receipt_ids):
+            raise ValueError(
+                "conclusion Receipt refs do not exactly match the selected canonical path"
             )
         task_id = self._repository.task_status_for_case(case_id).task_id
         report_entities = [
@@ -1589,9 +1898,55 @@ class PublicDatasetDemoRuntime:
         model: BaseChatModel,
         provider_key: str,
         project_root: Path,
+        evaluation_profile: str | None = None,
+        provider_ports: ProviderRuntimePorts | None = None,
+        provider_alert_ref: str | None = None,
     ) -> None:
+        inferred_profile = (
+            AgentEvaluationProfile.OFFLINE_REGRESSION
+            if provider_key.lower().startswith("offlinedemochatmodel:")
+            else AgentEvaluationProfile.PROVIDER
+        )
+        self.evaluation_profile = (
+            inferred_profile
+            if evaluation_profile is None
+            else AgentEvaluationProfile.parse(evaluation_profile)
+        )
         self.provider_key = provider_key
-        self.provider_backed = not provider_key.lower().startswith("offlinedemochatmodel:")
+        self.provider_backed = self.evaluation_profile is AgentEvaluationProfile.PROVIDER
+        self.evaluation_state = "RUNNING"
+        self.evaluation_failure_reason: str | None = None
+        offline_model = provider_key.lower().startswith("offlinedemochatmodel:")
+        model_identity = (
+            f"{type(model).__module__}.{type(model).__name__}:"
+            f"{getattr(model, '_llm_type', '')}"
+        ).lower()
+        non_provider_model = "offline" in model_identity or "fake" in model_identity
+        if self.provider_backed and offline_model:
+            raise RuntimeError("provider evaluation cannot load OfflineDemoChatModel")
+        if self.provider_backed and non_provider_model:
+            raise RuntimeError("provider evaluation requires a real provider-backed model")
+        if self.provider_backed and not provider_key.lower().startswith(("openai:", "deepseek:")):
+            raise RuntimeError("provider evaluation requires a configured real model provider")
+        if not self.provider_backed and not offline_model:
+            raise RuntimeError("offline model execution is restricted to offline_regression")
+        if self.provider_backed and provider_ports is None:
+            provider_ports = load_provider_runtime_ports(
+                os.getenv("INVST_PROVIDER_PORT_FACTORY", "").strip()
+            )
+        if not self.provider_backed and provider_ports is not None:
+            raise RuntimeError("offline_regression must not use Provider runtime ports")
+        self.provider_ports = provider_ports
+        self.provider_baseline: ProviderBaselineVersion | None = None
+        self.provider_alert: ProviderAlertDescriptor | None = None
+        if provider_ports is not None:
+            baseline, descriptor = provider_ports.catalog.resolve(provider_alert_ref)
+            if descriptor.provider_baseline_ref != baseline.provider_baseline_ref:
+                raise RuntimeError("Provider alert descriptor does not match its pinned baseline")
+            if descriptor.source_instance_ref not in descriptor.allowed_data_source_refs:
+                raise RuntimeError("Provider alert source is outside its authorized scope")
+            self.provider_baseline = baseline
+            self.provider_alert = descriptor
         apply_migrations(dsn)
         self.repository = PostgresCanonicalRepository(
             dsn,
@@ -1606,18 +1961,22 @@ class PublicDatasetDemoRuntime:
                 else 262_144
             ),
         )
-        self.dataset = load_public_dataset()
+        self._dataset = None if self.provider_backed else load_public_dataset()
         self.activation_model_steps = _integer_env("INVST_DEMO_ACTIVATION_MODEL_STEPS", 32)
         self.activation_tool_calls = _integer_env("INVST_DEMO_ACTIVATION_TOOL_CALLS", 64)
-        self.activation_wall_time_ms = _integer_env(
-            "INVST_DEMO_ACTIVATION_WALL_TIME_MS", 900_000
-        )
+        self.activation_wall_time_ms = _integer_env("INVST_DEMO_ACTIVATION_WALL_TIME_MS", 900_000)
         self.input_token_limit = _integer_env("INVST_DEMO_INPUT_TOKEN_LIMIT", 65_536)
         self.output_token_limit = _integer_env("INVST_DEMO_OUTPUT_TOKEN_LIMIT", 8_192)
-        strategy_revision = "v6-raw-query-provider" if self.provider_backed else "v3-raw-query"
-        self._strategy_version_ref = (
-            f"{self.dataset.provenance['id']}-frontier-budget-{strategy_revision}"
-        )
+        if self.provider_backed:
+            assert self.provider_baseline is not None
+            self._strategy_version_ref = (
+                f"provider:{self.provider_baseline.provider_baseline_ref}:autonomous-v1"
+            )
+        else:
+            assert self._dataset is not None
+            self._strategy_version_ref = (
+                f"{self._dataset.provenance['id']}-frontier-budget-v3-raw-query"
+            )
         active = self.repository.active_approved_fixture()
         if active is None:
             self.fixture = self._fixture(None)
@@ -1637,18 +1996,27 @@ class PublicDatasetDemoRuntime:
         self.object_store = DemoFileObjectStore(project_root / ".demo" / "raw-objects")
         self.gateway = PublicDatasetDemoGateway(
             repository=self.repository,
-            dataset=self.dataset,
+            dataset=self._dataset,
             object_store=self.object_store,
             strategy_version_ref=self._strategy_version_ref,
             provider_backed=self.provider_backed,
+            provider_baseline=self.provider_baseline,
+            provider_alert=self.provider_alert,
+            compiler=(provider_ports.compiler if provider_ports is not None else None),
+            provider_budget=(self._provider_budget() if self.provider_backed else None),
+            minimum_relation_count=(
+                _integer_env("INVST_PROVIDER_MIN_RELATIONS", 1) if self.provider_backed else None
+            ),
         )
         self.max_scheduler_steps = max(
             _integer_env("INVST_DEMO_MAX_SCHEDULER_STEPS", DEFAULT_MAX_SCHEDULER_STEPS),
             self.gateway.total_frontiers * 4 + 8,
         )
-        budget = self.dataset.budget
-        self.readonly_provider = PublicDatasetReadonlyProvider(
-            self.dataset, provider_backed=self.provider_backed
+        budget = self._provider_budget() if self.provider_backed else self._offline_dataset().budget
+        self.readonly_provider: Any = (
+            provider_ports.query
+            if provider_ports is not None
+            else OfflineRegressionReadonlyFixture(self._offline_dataset(), provider_backed=False)
         )
         self.query_worker = QueryWorker(
             self.repository,
@@ -1678,7 +2046,7 @@ class PublicDatasetDemoRuntime:
                     for tool in GATEWAY_TOOLS_BY_PHASE[phase]
                 },
             ),
-            prompts=MultiRoundDemoPromptBundle.load(),
+            prompts=MultiRoundDemoPromptBundle.load(provider_backed=self.provider_backed),
             raw_cache=self.gateway.raw_cache,
             audit_sink=self.audit_sink,
         )
@@ -1694,7 +2062,11 @@ class PublicDatasetDemoRuntime:
                 context_factory=self._activation_context,
                 task_factory=self.gateway.task_for_activation,
             ),
-            retryable_error=_is_retryable_model_error,
+            retryable_error=self._retryable_model_error,
+        )
+        self._model_retry_failures = 0
+        self._model_retry_limit = _nonnegative_integer_env(
+            "INVST_PROVIDER_MODEL_RETRY_LIMIT", 2
         )
         self._lock = RLock()
 
@@ -1705,6 +2077,9 @@ class PublicDatasetDemoRuntime:
         model: BaseChatModel,
         provider_key: str,
         project_root: Path,
+        evaluation_profile: str | None = None,
+        provider_ports: ProviderRuntimePorts | None = None,
+        provider_alert_ref: str | None = None,
     ) -> "PublicDatasetDemoRuntime":
         dsn = os.getenv(
             "INVST_DEMO_POSTGRES_DSN",
@@ -1712,18 +2087,69 @@ class PublicDatasetDemoRuntime:
         ).strip()
         if not dsn:
             raise RuntimeError("INVST_DEMO_POSTGRES_DSN cannot be empty")
-        return cls(dsn=dsn, model=model, provider_key=provider_key, project_root=project_root)
+        return cls(
+            dsn=dsn,
+            model=model,
+            provider_key=provider_key,
+            project_root=project_root,
+            evaluation_profile=evaluation_profile,
+            provider_ports=provider_ports,
+            provider_alert_ref=provider_alert_ref,
+        )
+
+    def _offline_dataset(self) -> PublicDatasetProjection:
+        if self.provider_backed or self._dataset is None:
+            raise RuntimeError("offline dataset fixture is inaccessible in provider mode")
+        return self._dataset
+
+    @property
+    def dataset(self) -> PublicDatasetProjection:
+        """Compatibility view available only to the isolated offline regression."""
+
+        return self._offline_dataset()
+
+    def _provider_budget(self) -> dict[str, int]:
+        return {
+            "calls": _integer_env("INVST_PROVIDER_CASE_CALL_LIMIT", 24),
+            "rows": _integer_env("INVST_PROVIDER_CASE_ROW_LIMIT", 100_000),
+            "bytes": _integer_env("INVST_PROVIDER_CASE_BYTE_LIMIT", 268_435_456),
+            "cost_units": _integer_env("INVST_PROVIDER_CASE_COST_LIMIT", 1_024),
+        }
+
+    def _retryable_model_error(self, error: Exception) -> bool:
+        retryable = _is_retryable_model_error(error)
+        if self.provider_backed and not retryable:
+            self.evaluation_state = "FAILED"
+            self.evaluation_failure_reason = type(error).__name__
+        if not retryable:
+            return False
+        if not self.provider_backed:
+            return True
+        self._model_retry_failures += 1
+        allowed = self._model_retry_failures <= self._model_retry_limit
+        if not allowed:
+            self.evaluation_state = "FAILED"
+            self.evaluation_failure_reason = "MODEL_PROVIDER_RETRIES_EXHAUSTED"
+        return allowed
+
+    def _provider_query_history(self) -> tuple[dict[str, Any], ...]:
+        history = getattr(self.readonly_provider, "scan_history", ())
+        return tuple(dict(item) for item in history if isinstance(item, Mapping))
 
     @property
     def alert_ref(self) -> str:
-        return str(self.dataset.alert["ref"])
+        if self.provider_backed:
+            assert self.provider_alert is not None
+            return str(self.provider_alert.alert_ref)
+        return str(self._offline_dataset().alert["ref"])
 
     @property
     def provider_baseline_id(self) -> str:
-        return (
-            f"{self.dataset.provenance['id']}@{self.dataset.provenance['commit']}:"
-            "authorized-readonly-v1"
-        )
+        if self.provider_backed:
+            assert self.provider_baseline is not None
+            return str(self.provider_baseline.provider_baseline_ref)
+        dataset = self._offline_dataset()
+        return f"{dataset.provenance['id']}@{dataset.provenance['commit']}:authorized-readonly-v1"
 
     def start_investigation(
         self,
@@ -1731,17 +2157,19 @@ class PublicDatasetDemoRuntime:
         thread_id: str,
         user_question: str = "",
         alert_ref: str | None = None,
-        evaluation_profile: str = "offline_regression",
+        evaluation_profile: str | None = None,
     ) -> DemoInvestigationStart:
         """Create or recover the canonical case without running an Agent activation."""
 
         if alert_ref is not None and alert_ref != self.alert_ref:
             raise ValueError(f"unknown or unauthorized alert_ref: {alert_ref}")
-        if evaluation_profile == "provider" and not self.provider_backed:
-            raise RuntimeError(
-                "provider evaluation requires a real configured model; "
-                "offline regression is disabled"
-            )
+        requested_profile = (
+            self.evaluation_profile
+            if evaluation_profile is None
+            else AgentEvaluationProfile.parse(evaluation_profile)
+        )
+        if requested_profile is not self.evaluation_profile:
+            raise RuntimeError("runtime profile cannot switch between provider and offline")
         with self._lock:
             supervisor = self._supervisor(thread_id)
             reason = user_question.strip() or (
@@ -1798,7 +2226,7 @@ class PublicDatasetDemoRuntime:
                 "receipts": receipts,
                 "provider_queries": [
                     item
-                    for item in self.readonly_provider.scan_history
+                    for item in self._provider_query_history()
                     if item.get("case_id") == str(case_id)
                 ],
             }
@@ -1826,10 +2254,18 @@ class PublicDatasetDemoRuntime:
                     mode=AssetMode.APPROVED,
                     strategy_version_ref=self.fixture.strategy_version_ref,
                 ),
-                task={
-                    "instruction": task,
-                    "demo_dataset": self.dataset.provenance,
-                },
+                task=(
+                    {
+                        "instruction": task,
+                        "provider_baseline_ref": self.provider_baseline_id,
+                        "alert_ref": self.alert_ref,
+                    }
+                    if self.provider_backed
+                    else {
+                        "instruction": task,
+                        "demo_dataset": self._offline_dataset().provenance,
+                    }
+                ),
                 input_token_limit=self.input_token_limit,
                 output_token_limit=self.output_token_limit,
                 raw_record_limit=20,
@@ -1864,6 +2300,7 @@ class PublicDatasetDemoRuntime:
                         f"activation-retry:RETRY:{execution.reason_code.removeprefix('RETRY:')}",
                     ),
                 )
+            self._model_retry_failures = 0
             current = dict(self.repository.case_snapshot(case_id))
             output_phase = str(current["sop_phase"])
             next_step: DemoNextStep
@@ -1895,7 +2332,13 @@ class PublicDatasetDemoRuntime:
         """Execute one case-scoped read-only QueryAction and persist its Receipt/Wakeup."""
 
         with self._lock:
-            barrier = self.query_worker.run_next_action(case_id=case_id)
+            try:
+                barrier = self.query_worker.run_next_action(case_id=case_id)
+            except Exception as error:
+                if self.provider_backed:
+                    self.evaluation_state = "FAILED"
+                    self.evaluation_failure_reason = f"PROVIDER_QUERY:{type(error).__name__}"
+                raise
             if barrier is None:
                 raise RuntimeError("demo investigation has no pending QueryAction for this case")
             receipt = dict(self.repository.receipt_for_case(case_id))
@@ -1983,14 +2426,19 @@ class PublicDatasetDemoRuntime:
         )
 
     def ui_files(self, result: DemoInvestigationResult) -> dict[str, str]:
-        files = self.dataset.ui_files()
+        files = {} if self.provider_backed else self._offline_dataset().ui_files()
+        dataset_id = (
+            self.provider_baseline.dataset_id
+            if self.provider_backed and self.provider_baseline is not None
+            else self._offline_dataset().provenance["id"]
+        )
+        budget = self._provider_budget() if self.provider_backed else self._offline_dataset().budget
         files["/investigation/multiround-trace.json"] = json.dumps(
             {
                 "task_id": str(result.task_id),
                 "case_id": str(result.case_id),
-                "dataset_id": self.dataset.provenance["id"],
-                "available_evidence_frontiers": self.gateway.total_frontiers,
-                "budget": self.dataset.budget,
+                "dataset_id": dataset_id,
+                "budget": budget,
                 "activation_count": result.activation_count,
                 "committed_rounds": result.committed_rounds,
                 "receipt_ids": [str(item["receipt_id"]) for item in result.receipts],
@@ -1999,12 +2447,12 @@ class PublicDatasetDemoRuntime:
                 "unknown_evidence_model_evaluation": result.model_evaluation,
                 "provider_queries": [
                     item
-                    for item in self.readonly_provider.scan_history
+                    for item in self._provider_query_history()
                     if item.get("case_id") == str(result.case_id)
                 ],
                 "pressure_scans": [
                     item
-                    for item in self.readonly_provider.scan_history
+                    for item in self._provider_query_history()
                     if item.get("case_id") == str(result.case_id)
                     and item.get("contract_version") == "dedale-pressure-scan.v1"
                 ],
@@ -2018,19 +2466,23 @@ class PublicDatasetDemoRuntime:
         report = result.report
         entity_chain = " -> ".join(item.display_value for item in report.main_path.entities)
         relation_chain = " -> ".join(item.relation_type for item in report.main_path.relations)
-        limitations = "\n".join(f"- {item}" for item in self.dataset.limitations)
+        limitations = "\n".join(f"- {item}" for item in self.gateway._known_coverage_limits())
+        dataset_title = (
+            self.provider_baseline.dataset_id
+            if self.provider_backed and self.provider_baseline is not None
+            else self._offline_dataset().provenance["title"]
+        )
         evaluation = result.model_evaluation
         model_summary = self.gateway._last_summary.get(
             result.case_id, "No model summary persisted."
         )
         return (
             "## Multi-round investigation complete\n\n"
-            f"- Dataset: {self.dataset.provenance['title']}\n"
+            f"- Dataset: {dataset_title}\n"
             f"- Task: `{result.task_id}`\n"
             f"- Case: `{result.case_id}`\n"
             f"- Deep Agent activations: **{result.activation_count}**\n"
-            f"- Evidence frontiers committed: **{result.committed_rounds}/"
-            f"{self.gateway.total_frontiers}**\n"
+            f"- Evidence rounds committed: **{result.committed_rounds}**\n"
             f"- Query Receipts: **{len(result.receipts)}**\n"
             f"- Model invocations: **{result.model_invocations}**\n\n"
             f"- Unknown-evidence evaluation: **{evaluation['status']}** "
@@ -2050,17 +2502,43 @@ class PublicDatasetDemoRuntime:
     def _evaluate_unknown_evidence_model(
         self, *, case_id: UUID, report: AlertTracingReport
     ) -> dict[str, Any]:
+        if self.provider_backed:
+            invocation_count = len(
+                [item for item in self.audit_sink.records() if item.case_id == case_id]
+            )
+            valid = invocation_count > 0
+            self.evaluation_state = "TERMINAL" if valid else "INVALID"
+            if not valid:
+                self.evaluation_failure_reason = "MODEL_CALL_ZERO"
+            return {
+                "contract_version": "provider-run-validity.v1",
+                "status": "VALID" if valid else "INVALID",
+                "provider_backed": True,
+                "valid_model_invocation_count": invocation_count,
+                "offline_fallback_used": False,
+                "hidden_truth_exposed_to_model": False,
+                "eligible_for_capability_metrics": valid,
+                "reason_codes": [] if valid else ["MODEL_CALL_ZERO"],
+                "evaluation_run_state": self.evaluation_state,
+                "entity_precision": 0.0,
+                "entity_recall": 0.0,
+                "entity_f1": 0.0,
+                "evidence_precision": 0.0,
+                "evidence_recall": 0.0,
+                "evidence_f1": 0.0,
+            }
+        dataset = self._offline_dataset()
         case = self.repository.case_snapshot(case_id)
         graph = self.repository.canonical_graph_at_commit(
             case_id, UUID(str(case["current_commit_id"]))
         )
-        node_by_ref = {str(item["ref"]): item for item in self.dataset.nodes}
+        node_by_ref = {str(item["ref"]): item for item in dataset.nodes}
         expected_entities = {
             str(node_by_ref[ref]["label"]).strip().lower()
-            for ref in self.dataset.conclusion["entity_refs"]
+            for ref in dataset.conclusion["entity_refs"]
         }
         actual_entities = {item.display_value.strip().lower() for item in report.main_path.entities}
-        expected_evidence = set(map(str, self.dataset.conclusion["fact_refs"]))
+        expected_evidence = set(map(str, dataset.conclusion["fact_refs"]))
         report_fact_refs = {str(item) for item in report.fact_refs}
         actual_evidence: set[str] = set()
         for fact in graph["facts"]:
@@ -2100,7 +2578,7 @@ class PublicDatasetDemoRuntime:
             not task_template_hits
             and entity_recall >= 0.8
             and evidence_recall >= 0.8
-            and relation_count >= int(self.dataset.conclusion["minimum_relation_count"])
+            and relation_count >= int(dataset.conclusion["minimum_relation_count"])
         )
         return {
             "contract_version": "unknown-evidence-model-evaluation.v1",
@@ -2114,12 +2592,16 @@ class PublicDatasetDemoRuntime:
             "evidence_recall": evidence_recall,
             "evidence_f1": evidence_f1,
             "verified_relation_count": relation_count,
-            "minimum_relation_count": int(self.dataset.conclusion["minimum_relation_count"]),
+            "minimum_relation_count": int(dataset.conclusion["minimum_relation_count"]),
         }
 
     def _fixture(self, active: Mapping[str, Any] | None) -> DemoApprovedFixture:
         del active
-        scenario_ref = self.dataset.provenance["id"]
+        scenario_ref = (
+            self.provider_baseline_id
+            if self.provider_backed
+            else self._offline_dataset().provenance["id"]
+        )
         fixture_scope = f"{scenario_ref}:{self._strategy_version_ref}"
         deployment_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"deployment:{fixture_scope}")
         data_source_instance_id = uuid5(DEMO_RUNTIME_NAMESPACE, f"data-source:{fixture_scope}")
@@ -2145,22 +2627,29 @@ class PublicDatasetDemoRuntime:
         )
 
     def _start_request(self, thread_id: str, user_question: str) -> StartAlertTracingRequest:
-        first_frontier = self.dataset.evidence_rounds[0]
-        if self.dataset.provenance["id"] == DEDALE_SCENARIO_ID:
-            starts = [_parse_event_time(str(self.dataset.provenance["authorized_time_start"]))]
-            ends = [_parse_event_time(str(self.dataset.provenance["authorized_time_end"]))]
-        else:
-            starts = [
-                _parse_event_time(str(item["timestamp"])) for item in self.dataset.observations
+        if self.provider_backed:
+            assert self.provider_alert is not None
+            starts = [self.provider_alert.allowed_time_range.start]
+            ends = [self.provider_alert.allowed_time_range.end]
+            target_entities = [
+                item.model_dump(mode="json") for item in self.provider_alert.initial_entities
             ]
-            ends = list(starts)
-        target_entities = (
-            self._provider_initial_entities()
-            if self.provider_backed
-            else list(first_frontier["target_entities"])
-        )
+            alert_external_ref = f"{self.provider_alert.alert_ref}:{thread_id}"
+        else:
+            dataset = self._offline_dataset()
+            first_frontier = dataset.evidence_rounds[0]
+            if dataset.provenance["id"] == DEDALE_SCENARIO_ID:
+                starts = [_parse_event_time(str(dataset.provenance["authorized_time_start"]))]
+                ends = [_parse_event_time(str(dataset.provenance["authorized_time_end"]))]
+            else:
+                starts = [
+                    _parse_event_time(str(item["timestamp"])) for item in dataset.observations
+                ]
+                ends = list(starts)
+            target_entities = list(first_frontier["target_entities"])
+            alert_external_ref = f"{dataset.provenance['id']}:{thread_id}"
         return StartAlertTracingRequest(
-            alert_external_ref=f"{self.dataset.provenance['id']}:{thread_id}",
+            alert_external_ref=alert_external_ref,
             alert_source_instance_id=self.fixture.data_source_instance_id,
             allowed_time_start=min(starts),
             allowed_time_end=max(ends),
@@ -2174,44 +2663,6 @@ class PublicDatasetDemoRuntime:
             ],
             user_reason=user_question[:4000],
         )
-
-    def _provider_initial_entities(self) -> list[dict[str, str]]:
-        """Use alert-scope candidates, never the curated first path node, as Provider seeds."""
-
-        if self.dataset.provenance["id"] == DEDALE_SCENARIO_ID:
-            return [
-                {
-                    "entity_type": str(item["entity_type"]),
-                    "canonical_value": str(item["canonical_value"]),
-                    "source_ref": self.alert_ref,
-                }
-                for item in self.dataset.evidence_rounds[0]["target_entities"]
-            ]
-
-        candidates: list[str] = []
-        for observation in self.dataset.observations:
-            details = observation.get("details", {})
-            if not isinstance(details, Mapping):
-                continue
-            for value in details.get("entry_services", []):
-                if str(value) not in candidates:
-                    candidates.append(str(value))
-        entities = [
-            {
-                "entity_type": "IP",
-                "canonical_value": "external AI attacker",
-                "source_ref": self.alert_ref,
-            }
-        ]
-        entities.extend(
-            {
-                "entity_type": "HOST",
-                "canonical_value": value,
-                "source_ref": self.alert_ref,
-            }
-            for value in candidates
-        )
-        return entities
 
 
 def _parse_event_time(value: str) -> datetime:
@@ -2237,6 +2688,19 @@ def _integer_env(name: str, default: int) -> int:
         raise RuntimeError(f"{name} must be an integer") from exc
     if value < 1:
         raise RuntimeError(f"{name} must be >= 1")
+    return value
+
+
+def _nonnegative_integer_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+    if value < 0:
+        raise RuntimeError(f"{name} must be >= 0")
     return value
 
 

@@ -28,6 +28,11 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, MessagesState, StateGraph
 
+from invst.app.alert_tracing_agent import (
+    AgentEvaluationProfile,
+    ProviderRuntimePorts,
+    load_provider_runtime_ports,
+)
 from invst.contracts.tools import GatewayToolName
 from invst.demo.multiround import PublicDatasetDemoRuntime
 
@@ -395,13 +400,9 @@ class OfflineDemoChatModel(BaseChatModel):
                     matched_hosts = [
                         str(item) for item in query_matches.get("hosts", []) if str(item)
                     ]
-                    matched_ips = [
-                        str(item) for item in query_matches.get("ips", []) if str(item)
-                    ]
+                    matched_ips = [str(item) for item in query_matches.get("ips", []) if str(item)]
                     matched_processes = [
-                        str(item)
-                        for item in query_matches.get("processes", [])
-                        if str(item)
+                        str(item) for item in query_matches.get("processes", []) if str(item)
                     ]
                     field_path: list[tuple[str, str]] = []
                     if matched_processes:
@@ -411,9 +412,7 @@ class OfflineDemoChatModel(BaseChatModel):
                         if matched_ips:
                             field_path.append(("IP", matched_ips[0]))
                     elif matched_ips and matched_hosts:
-                        field_path.extend(
-                            [("IP", matched_ips[0]), ("HOST", matched_hosts[0])]
-                        )
+                        field_path.extend([("IP", matched_ips[0]), ("HOST", matched_hosts[0])])
                     elif matched_hosts:
                         field_path.append(("HOST", matched_hosts[0]))
                     if len(field_path) >= 2:
@@ -825,12 +824,28 @@ class GatewayCompatibleChatOpenAI(ChatOpenAI):
         return bound | RunnableLambda(restore)
 
 
-def _load_model() -> tuple[BaseChatModel, str]:
+def _load_model(evaluation_profile: str | None = None) -> tuple[BaseChatModel, str]:
+    profile = (
+        None if evaluation_profile is None else AgentEvaluationProfile.parse(evaluation_profile)
+    )
     mode = os.getenv("INVST_DEMO_MODE", "auto").strip().lower()
     if mode == "auto":
-        mode = os.getenv("LLM_PROVIDER", "offline").strip().lower()
+        if profile is AgentEvaluationProfile.OFFLINE_REGRESSION:
+            mode = "offline"
+        else:
+            mode = os.getenv("LLM_PROVIDER", "").strip().lower()
+            if not mode:
+                raise RuntimeError(
+                    "provider evaluation requires LLM_PROVIDER and real model credentials"
+                )
     if mode == "offline":
+        if profile is not AgentEvaluationProfile.OFFLINE_REGRESSION:
+            raise RuntimeError(
+                "OfflineDemoChatModel is restricted to evaluation_profile=offline_regression"
+            )
         return OfflineDemoChatModel(), "offlinedemochatmodel:invst-offline-demo"
+    if profile is AgentEvaluationProfile.OFFLINE_REGRESSION:
+        raise RuntimeError("offline_regression cannot load a real Provider model")
     if mode == "deepseek":
         return _load_deepseek_model()
     if mode != "openai":
@@ -849,6 +864,10 @@ def _load_model() -> tuple[BaseChatModel, str]:
     if base_url:
         options["base_url"] = base_url
     return GatewayCompatibleChatOpenAI(**options), f"openai:{model_name}"
+
+
+def _load_provider_ports() -> ProviderRuntimePorts:
+    return load_provider_runtime_ports(os.getenv("INVST_PROVIDER_PORT_FACTORY", "").strip())
 
 
 def _required_env(name: str) -> str:
@@ -976,28 +995,38 @@ def _latest_question(state: DemoState) -> str:
 def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None) -> Any:
     """Expose each durable investigation boundary as an outer LangGraph node."""
 
-    model: BaseChatModel | None = None
-    provider_key = ""
     runtime = runtime_override
-    if runtime is None:
-        model, provider_key = _load_model()
 
-    def get_runtime() -> PublicDatasetDemoRuntime:
+    def get_runtime(evaluation_profile: str) -> PublicDatasetDemoRuntime:
         nonlocal runtime
         if runtime is None:
-            if model is None:
-                raise RuntimeError("demo model was not initialized")
+            profile = AgentEvaluationProfile.parse(evaluation_profile)
+            model, provider_key = _load_model(profile.value)
+            provider_ports = (
+                _load_provider_ports() if profile is AgentEvaluationProfile.PROVIDER else None
+            )
             runtime = PublicDatasetDemoRuntime.from_environment(
                 model=model,
                 provider_key=provider_key,
                 project_root=Path(__file__).resolve().parents[3],
+                evaluation_profile=profile.value,
+                provider_ports=provider_ports,
+                provider_alert_ref=os.getenv("INVST_PROVIDER_ALERT_REF", "").strip() or None,
             )
         return runtime
 
+    def profile_for(state: DemoState) -> str:
+        configured = state.get("evaluation_profile")
+        if configured is not None:
+            return str(configured)
+        if runtime is not None:
+            return runtime.evaluation_profile.value
+        return AgentEvaluationProfile.PROVIDER.value
+
     async def start_investigation(state: DemoState, config: RunnableConfig) -> dict[str, Any]:
-        active_runtime = get_runtime()
         alert_ref = state.get("alert_ref")
-        evaluation_profile = str(state.get("evaluation_profile", "offline_regression"))
+        evaluation_profile = profile_for(state)
+        active_runtime = get_runtime(evaluation_profile)
         started = await asyncio.to_thread(
             active_runtime.start_investigation,
             thread_id=_thread_id(config),
@@ -1007,9 +1036,7 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         )
         task_id = str(started.task_id)
         case_id = str(started.case_id)
-        investigation = await asyncio.to_thread(
-            active_runtime.workbench_snapshot, started.case_id
-        )
+        investigation = await asyncio.to_thread(active_runtime.workbench_snapshot, started.case_id)
         event = {
             "kind": "CASE_STARTED",
             "task_id": task_id,
@@ -1051,7 +1078,7 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         }
 
     async def run_activation(state: DemoState) -> dict[str, Any]:
-        active_runtime = get_runtime()
+        active_runtime = get_runtime(profile_for(state))
         case_ref = state.get("case_id")
         if case_ref is None:
             raise RuntimeError("observable demo state is missing case_id")
@@ -1126,7 +1153,7 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         }
 
     async def run_worker(state: DemoState) -> dict[str, Any]:
-        active_runtime = get_runtime()
+        active_runtime = get_runtime(profile_for(state))
         case_ref = state.get("case_id")
         if case_ref is None:
             raise RuntimeError("observable demo state is missing case_id")
@@ -1177,7 +1204,7 @@ def build_demo_graph(*, runtime_override: PublicDatasetDemoRuntime | None = None
         }
 
     async def finalize_report(state: DemoState) -> dict[str, Any]:
-        active_runtime = get_runtime()
+        active_runtime = get_runtime(profile_for(state))
         task_ref = state.get("task_id")
         case_ref = state.get("case_id")
         if task_ref is None or case_ref is None:

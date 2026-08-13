@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from threading import RLock
 from typing import Any, Protocol
 from uuid import UUID
@@ -9,6 +10,18 @@ from uuid import UUID
 from invst.application.ids import canonical_digest, new_uuid7
 from invst.contracts.enums import SopPhase
 from invst.contracts.skills import RuntimeTaskEnvelope
+
+
+class AgentEvaluationProfile(StrEnum):
+    PROVIDER = "provider"
+    OFFLINE_REGRESSION = "offline_regression"
+
+    @classmethod
+    def parse(cls, value: str) -> "AgentEvaluationProfile":
+        try:
+            return cls(value.strip().lower())
+        except ValueError as error:
+            raise ValueError("evaluation_profile must be provider or offline_regression") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +139,7 @@ class ModelInvocationAudit:
 
 
 class ModelAuditSink:
-    def __init__(
-        self, writer: Callable[[Mapping[str, Any]], None] | None = None
-    ) -> None:
+    def __init__(self, writer: Callable[[Mapping[str, Any]], None] | None = None) -> None:
         self._records: list[ModelInvocationAudit] = []
         self._lock = RLock()
         self._writer = writer

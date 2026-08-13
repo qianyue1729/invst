@@ -53,8 +53,10 @@ class EvidenceSubgraphArgs(ContractModel):
 
 class RawFragmentArgs(ContractModel):
     receipt_id: OpaqueRef
-    record_selectors: list[OpaqueRef] = Field(min_length=1, max_length=20)
-    field_paths: list[NonEmptyStr] = Field(min_length=1, max_length=100)
+    # Empty Receipts must still be read and acknowledged before review.  A zero-selector
+    # request is the explicit, auditable EMPTY-result path.
+    record_selectors: list[OpaqueRef] = Field(default_factory=list, max_length=20)
+    field_paths: list[NonEmptyStr] = Field(default_factory=list, max_length=100)
     purpose: Literal["NORMALIZE_EVENT", "RESOLVE_FIELD_AMBIGUITY"]
 
 
